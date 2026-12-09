@@ -11,8 +11,8 @@ Jenkins → GitHub Actions 전환 Agent 프로젝트입니다. 서비스 명세�
   - `.env`는 커밋하지 않습니다. 변수를 추가하면 `.env.example`에 용도 주석과 함께 넣습니다.
 - **마스킹**: LLM, tool, 로그, 화면으로 나가는 모든 텍스트는 마스킹 모듈을 거칩니다(SERVICE.md 4.3절). 우회하는 코드를 만들지 않습니다.
 - **GitHub MCP**
-  - SERVICE.md 4.2절 allowlist의 tool만 등록합니다. merge, 삭제, 설정 변경 tool은 추가하지 않습니다.
-  - GitHub tool은 PR Publisher 노드에만 넘깁니다. LLM 서브 에이전트(Converter, QA)에는 넘기지 않습니다.
+  - SERVICE.md 4.2절 allowlist의 tool 8개만 `GITHUB_TOOLS`로 등록합니다. merge, 삭제, 설정 변경 tool은 추가하지 않습니다.
+  - 쓰기 tool은 PR Publisher 노드에만, 읽기 tool(`list_branches`, `get_file_contents`)은 Human Review 노드에만 넘깁니다. LLM 서브 에이전트(Converter, QA)에는 GitHub tool을 하나도 넘기지 않습니다.
 - **휴먼 인 더 루프**: PR 생성 전에는 반드시 Human Review 노드(`interrupt()`)에서 승인을 받습니다. 승인을 건너뛰는 옵션(`--yes`, 자동 승인 등)이나 경로는 테스트 코드를 포함해 어디에도 만들지 않습니다.
   - 평가와 테스트는 그래프가 `interrupt()`에서 실제로 멈춘 뒤 `Command(resume=...)`로 결정을 넣습니다. 이것은 허용합니다. Human Review 노드 자체를 건너뛰는 것은 금지합니다.
 - **그래프**: LangGraph `StateGraph` + 라우터형 슈퍼바이저(Guard). 순서가 정해진 작업(검증, 승인, PR 생성)은 코드 노드로 구현합니다. 구성은 SERVICE.md 4.4절을 따릅니다.
@@ -83,6 +83,10 @@ tests/
   - 서브 에이전트에는 MaskingMiddleware와 LoggingMiddleware를 붙입니다.
   - 코드 노드는 같은 마스킹·로깅 모듈을 직접 호출합니다.
   - 최종 응답, 화면, PR 본문도 내보내기 전에 마스킹합니다.
+- **Sonnet 5.5 (Bedrock global 프로필)**
+  - adaptive thinking을 끌 수 없습니다. temperature를 고정하지 말고 effort를 설정으로 고정합니다.
+  - `tool_choice`는 `auto`/`none`만 됩니다. `with_structured_output`이 강제 tool 호출을 쓰면 실패하므로, 1단계에서 JSON schema 방식 등 실제로 동작하는 방식을 확인하고 그 방식으로 통일합니다.
+  - thinking 블록은 대화 앞부분과 묶여 있어서, 이전 턴 메시지를 고치면 400 오류가 날 수 있습니다. 재시도할 때 이전 메시지를 편집하지 말고 새 메시지를 덧붙입니다.
 - **인용 검사기와 allowlist**
   - 인용 검사기는 Chroma를 거치지 않고 파일을 직접 읽어 `파일:줄`을 확인합니다.
   - `actions_allowlist.yaml` 맨 위에는 생성에 쓴 md 해시를 기록합니다.
@@ -97,4 +101,4 @@ LLM과 GitHub MCP는 가짜로 대체합니다. 다음은 반드시 테스트로
 - allowlist 생성: 가이드에서 `uses` 18개 추출, 표가 깨지면 실패
 - 해시 검사: md를 고치고 `j2a index` 없이 실행하면 멈춤
 - MCP allowlist 필터
-- 그래프 라우팅: 의도별 경로, Validator 3회 실패 시 종료하고 Human Review로 가지 않음, 서브 에이전트에 GitHub tool 없음
+- 그래프 라우팅: 의도별 경로, Validator 3회 실패 시 종료하고 Human Review로 가지 않음, 서브 에이전트에 GitHub tool 없음, 승인 전에는 GitHub 읽기 tool만 호출됨

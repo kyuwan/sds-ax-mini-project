@@ -38,7 +38,7 @@
 
 - 사용자가 저장소(`owner/repo`)를 알려 줄 때만, 검증을 통과한 결과로만 실행합니다.
 - **PR을 만들기 전에 반드시 사람의 승인을 받습니다(휴먼 인 더 루프).** 승인 전에는 GitHub에 아무것도 쓰지 않습니다.
-  - **승인 화면**: 저장소와 base 브랜치, 새 브랜치 이름과 파일 경로, yml 전체, 변환 보고서, PR 제목·본문 미리보기(마스킹 적용)
+  - **승인 화면**: 저장소와 base 브랜치(`--base`, 기본값 `main`), 새 브랜치 이름과 파일 경로, yml 전체, 변환 보고서, PR 제목·본문 미리보기(마스킹 적용)
   - **승인**: PR을 생성합니다.
   - **수정**: yml이나 PR 제목·본문을 고칩니다. 고친 yml은 Validator를 다시 통과한 뒤 다시 승인받습니다. 검증에 실패하면 오류를 붙여 승인 화면으로 돌려보내고 사람이 다시 고칩니다. Converter는 개입하지 않고, 3회 시도 제한에도 세지 않습니다.
   - **거부**: GitHub에 쓰지 않고 끝냅니다. yml과 보고서는 로컬에 남깁니다.
@@ -50,7 +50,7 @@
   |---|---|
   | 워크플로 이름 `<name>` | `--name`(UI에서는 입력 칸)으로 정하고, 없으면 `ci`를 씁니다. 영문 소문자·숫자·`-`만 쓰고, 그 밖의 문자는 `-`로 바꿉니다. |
   | 브랜치 | `j2a/<name>-<요청ID 앞 8자>` (예: `j2a/ci-3f9a1c2e`). 요청 ID는 `thread_id`와 같습니다. 같은 이름이 이미 있으면 실패로 처리합니다. |
-  | 파일 | base 브랜치에 같은 파일이 있으면 승인 화면에 "기존 파일을 덮어씁니다" 경고를 띄웁니다. 이름을 바꾸거나 덮어쓰기를 확인한 뒤 승인합니다. |
+  | 파일 | 승인 화면을 만들기 전에 base 브랜치에 같은 파일이 있는지 읽어 봅니다. 있으면 승인 화면에 "기존 파일을 덮어씁니다" 경고를 띄웁니다. 이름을 바꾸거나 덮어쓰기를 확인한 뒤 승인합니다. |
   | PR 제목 | 기본값은 `ci: Jenkinsfile → GitHub Actions 전환 (<name>)`이고, 승인 화면에서 고칠 수 있습니다. |
 
 ### 3.3 질의응답
@@ -82,7 +82,7 @@
 
 - 화면에 표시하는 모든 내용은 마스킹을 거칩니다.
 - 승인 대기 상태는 checkpointer의 `thread_id`로 이어 가므로, 새로 고쳐도 유지됩니다.
-- 데모에서는 사이드바에 입력한 이름을 승인 로그의 "결정한 사람"으로 기록하고, `localhost`에서만 실행합니다. 운영에서는 SSO로 바꿉니다(11절).
+- 데모에서는 사이드바에 입력한 이름을 승인 로그의 "결정한 사람"으로 기록하고, `localhost`에서만 실행합니다. 운영에서는 SSO로 바꿉니다(10절).
 
 ## 4. 아키텍처
 
@@ -92,7 +92,7 @@
 |---|---|
 | 런타임 | Python 3.14 venv (uv) |
 | Agent 프레임워크 | **LangGraph** `StateGraph` + 라우터형 슈퍼바이저(4.4절). 서브 에이전트는 LangChain v1 `create_agent`, 미들웨어는 `AgentMiddleware`를 상속합니다. |
-| LLM | `ChatBedrockConverse` (`langchain-aws`), Claude Sonnet 4.5 |
+| LLM | `ChatBedrockConverse` (`langchain-aws`), Claude Sonnet 5.5. 서울 리전에서는 global 추론 프로필(`global.anthropic.claude-sonnet-5-5`)로만 호출할 수 있습니다. |
 | 임베딩 / 벡터 DB | `amazon.titan-embed-text-v2:0` (1024차원) / ChromaDB (`langchain-chroma`) |
 | 공식 문서 검색 | Tavily (`include_domains`: docs.github.com, jenkins.io) + httpx로 페이지 fetch |
 | GitHub 연동 | `github-mcp-server`를 stdio로 실행하고 `langchain-mcp-adapters`로 연결합니다. tool 이름 allowlist로 거릅니다. |
@@ -101,7 +101,11 @@
 | 실행 형태 | CLI (Typer) + 웹 UI (Streamlit) |
 | 설정 / 테스트 | `.env` (`python-dotenv`) / pytest |
 
-- 평가 전에 고정할 값: 모델, temperature, 시스템 프롬프트, qa 채점용 judge 모델과 judge 프롬프트
+- 평가 전에 고정할 값: 모델, thinking effort, 시스템 프롬프트, qa 채점용 judge 모델과 judge 프롬프트
+- Sonnet 5.5의 제약
+  - adaptive thinking이 기본으로 켜져 있고 끌 수 없습니다. 그래서 temperature 대신 effort를 고정합니다.
+  - `tool_choice`는 `auto`와 `none`만 지원합니다. 특정 tool을 강제로 호출하는 방식의 구조화 출력은 쓸 수 없으므로, Guard와 Converter의 구조화 출력 방식은 1단계에서 실제 호출로 확인합니다(13절).
+  - global 프로필은 요청을 서울 밖 리전에서 처리할 수 있습니다. 그래서 LLM에는 마스킹한 데이터만 보냅니다(7절).
 
 ### 4.2 Tool 목록
 
@@ -111,12 +115,13 @@
 | `search_github_docs` | docs.github.com만 검색합니다. | QA |
 | `search_jenkins_docs` | jenkins.io만 검색합니다. | QA |
 | `validate_workflow` | actionlint로 yml을 검증합니다. LLM tool로 등록하지 않습니다. | Validator (코드가 직접 호출) |
-| GitHub MCP: 브랜치·파일 쓰기 | 브랜치를 만들고 yml을 커밋합니다(repos 계열). PR을 만들려면 필요합니다. | PR Publisher |
-| GitHub MCP: PR | PR을 만들고 조회합니다. | PR Publisher |
-| GitHub MCP: Actions 조회 (선택) | PR을 만든 뒤 워크플로 실행 상태를 확인합니다. | PR Publisher |
+| GitHub MCP 쓰기: `create_branch`, `create_or_update_file`, `create_pull_request` | 브랜치 생성, yml 커밋, PR 생성 | PR Publisher (승인 후) |
+| GitHub MCP 읽기: `list_branches`, `get_file_contents` | 브랜치 이름 중복과 기존 파일 확인 | Human Review (승인 화면 준비) |
+| GitHub MCP 읽기: `pull_request_read`, `actions_list`, `actions_get` (선택) | 만든 PR과 워크플로 실행 상태 조회 | PR Publisher |
 
-- GitHub tool은 승인 후에만 실행되는 PR Publisher만 가집니다. LLM 서브 에이전트에는 주지 않으므로, 프롬프트 인젝션이 들어와도 저장소를 바꿀 수 없습니다.
-- GitHub MCP는 위 표의 tool만 등록합니다(allowlist). 실제 tool 이름은 11절에서 확정합니다.
+- GitHub tool은 코드 노드만 씁니다. 쓰기 tool은 승인 후에 실행되는 PR Publisher만, 읽기 tool 2개는 Human Review가 승인 화면을 만들 때만 씁니다. LLM 서브 에이전트에는 주지 않으므로, 프롬프트 인젝션이 들어와도 저장소를 바꿀 수 없습니다.
+- GitHub MCP는 위 표의 tool 8개만 등록합니다(allowlist). 서버를 `--tools`(`GITHUB_TOOLS`)로 이 목록만 켜서 실행하므로 merge·삭제 tool은 아예 등록되지 않습니다.
+- tool 이름은 `github-mcp-server` v2.3.0 기준입니다. 바이너리를 설치한 뒤 `tools/list`로 한 번 더 확인합니다.
 - 토큰 권한은 최소로 합니다: contents write, pull requests write, workflows write(`.github/workflows/` 커밋에 필요), actions read
 
 ### 4.3 미들웨어
@@ -168,8 +173,8 @@ START → [입력 마스킹] → [Guard] 주제·의도 판정
 | **Converter** | 서브 에이전트 | Jenkinsfile을 구조화 출력으로 변환하고, Validator 오류를 받으면 고칩니다. 프롬프트에 allowlist 전체를 넣습니다. | `search_internal_guide` |
 | **Validator** | 코드 노드 | actionlint와 인용 검사(6절). 실패하면 오류를 붙여 Converter로 돌려보내고 `attempts`를 1 늘립니다. | `validate_workflow` |
 | **QA Agent** | 서브 에이전트 | 사내 가이드를 먼저 보고, 공식 문서는 보조로 씁니다. | 가이드·GitHub 문서·Jenkins 문서 검색 |
-| **Human Review** | 코드 노드 (`interrupt()`) | 승인 화면(3.2절)을 보여 주고 승인/수정/거부를 받습니다. | 없음 |
-| **PR Publisher** | 코드 노드 | 승인 후에만 브랜치 → 커밋 → PR을 실행합니다. 커밋할 yml 해시가 승인한 해시와 다르면 중단합니다. | GitHub MCP (allowlist) |
+| **Human Review** | 코드 노드 (`interrupt()`) | 브랜치 중복과 기존 파일을 확인해 승인 화면(3.2절)을 만들고, 승인/수정/거부를 받습니다. | GitHub MCP 읽기 2개 |
+| **PR Publisher** | 코드 노드 | 승인 후에만 브랜치 → 커밋 → PR을 실행합니다. 커밋할 yml 해시가 승인한 해시와 다르면 중단합니다. | GitHub MCP 쓰기 3개, 조회 |
 
 **확장 후보** (필요해질 때만 추가)
 
@@ -183,7 +188,7 @@ START → [입력 마스킹] → [Guard] 주제·의도 판정
 
 ### 5.1 원본과 저장
 
-- 원본은 [data/guide/jenkins-to-actions.md](data/guide/jenkins-to-actions.md) 한 파일입니다(데모용 가상 데이터, 11절).
+- 원본은 [data/guide/jenkins-to-actions.md](data/guide/jenkins-to-actions.md) 한 파일입니다(데모용 가상 데이터, 10절).
   - H2 섹션: 공통 규칙, runner와 설치 도구·버전, 사용 가능한 Action(`inner-actions` org, 공개 Action), 미러, 문법·라벨·credentials 매핑, Black Duck, 알림, 변환 예시, 트리거 기본값, 변환하지 않는 항목
 - ChromaDB에 임베딩하고, 조각마다 파일 이름, 줄 범위, 상위 헤더 경로를 메타데이터로 저장합니다.
 
@@ -192,10 +197,12 @@ START → [입력 마스킹] → [Guard] 주제·의도 판정
 | 항목 | 값 |
 |---|---|
 | 임베딩 차원 | 1024로 고정합니다. 바꾸면 전부 다시 색인해야 합니다. |
-| chunk 단위 | H2부터 시작합니다. 가이드가 섹션마다 따로 읽어도 이해되게 쓰여 있기 때문입니다. |
+| chunk 단위 | H2 섹션 하나가 chunk 하나입니다. 가이드가 섹션마다 따로 읽어도 이해되게 쓰여 있고, 가장 긴 섹션(9절 3,601자)도 Titan 입력 한도보다 훨씬 작기 때문입니다. |
 | top-k | 5부터 시작합니다. |
 
-- chunk 단위와 top-k는 `eval/rag_samples.json`의 recall@5로만 측정해 확정합니다. eval_set.json으로 튜닝하면 평가 결과를 믿을 수 없습니다.
+- **측정**: [eval/rag_samples.json](eval/rag_samples.json)(20문항, 16개 섹션을 모두 포함)으로 recall@5를 잽니다. **0.9 이상이면 통과**입니다.
+  - 통과하지 못하면 놓친 질문의 섹션만 더 나눕니다. 표는 헤더 행을 반복해 행 묶음으로, 예시는 코드 블록 단위로 나눕니다.
+  - eval_set.json으로는 튜닝하지 않습니다. 평가 세트로 튜닝하면 평가 결과를 믿을 수 없습니다.
 
 ### 5.3 재색인
 
@@ -268,21 +275,28 @@ yml의 각 값에는 아래 출처가 있어야 하며, 인용 검사기가 자�
 
 - 변수 목록과 용도는 [.env.example](.env.example)에 있습니다.
 
-## 10. 데모 제약
+## 10. 데모 제약과 운영 전환
 
 - 데모에서는 사내망, GHES, Jenkins에 접근할 수 없으므로 공개 github.com과 공개 저장소만 씁니다.
-- 운영으로 옮길 때는 `GITHUB_HOST`를 GHES 주소로 바꾸고, 사내망에서 Bedrock·Tavily·공식 문서 사이트에 접근할 수 있는지 확인합니다.
+- **운영 전환 체크리스트**
+  - [ ] `GITHUB_HOST`를 사내 GHES 주소로 바꿉니다.
+  - [ ] 사내망에서 Bedrock(global 프로필), Tavily, 공식 문서 사이트에 접근할 수 있는지 확인합니다. global 프로필로 데이터가 해외 리전에서 처리되는 것을 보안 부서와 확인합니다.
+  - [ ] 가이드의 가상 데이터를 실제 값으로 바꾸고 `j2a index`를 실행합니다. 대상: runner와 도구 버전, inner-actions, secret 이름, GHES의 `upload-artifact@v4` 지원 여부
+  - [ ] 승인자 식별을 사내 SSO로 바꿉니다. 방식은 사내 IdP에 맞춰 이 단계에서 정합니다.
+  - [ ] 모델을 바꾸면(예: Sonnet 5.5 EOL) `j2a eval`을 다시 실행해 통과율을 비교합니다.
 
-## 11. 미결 사항
+## 11. 결정 기록
 
-1. **GitHub MCP tool 이름**: 서버 버전마다 다르므로, tool 목록을 받아 4.2절 allowlist(브랜치·파일 쓰기용 repos 계열 포함)를 확정하고 eval_set.json `pr` 케이스의 `github_write_calls`에도 반영합니다.
-2. **chunk 세부 규칙**: 기준은 H2입니다. 긴 섹션(예: 문법 매핑 표)을 더 나눌지는 미정입니다.
-3. **RAG 통과 기준**: 예) recall@5 ≥ 0.9. `eval/rag_samples.json`도 작성해야 합니다.
-4. **Sonnet 4.5의 Bedrock 제공 여부**와 리전별 추론 프로필을 확인해야 합니다.
-5. **데모용 가이드는 가상 데이터입니다.** 운영 전에 runner·도구 버전, inner-actions, secret 이름, GHES의 `upload-artifact@v4` 지원 여부를 실제 값으로 바꾸고 `j2a index`를 실행합니다.
-6. **운영용 사용자 인증**: 승인한 사람을 신뢰할 수 있게 확인하려면 사내 SSO 연동 방식을 정해야 합니다.
-
-결정 완료: 공식 문서 검색은 Tavily + fetch(4.1절), qa 채점은 LLM-as-judge(4.1절), 주제 판정은 Guard 노드의 별도 분류 단계(4.4절), 거부 메시지는 고정 문구 + 판정 사유(3.4절)
+| 항목 | 결정 | 근거 |
+|---|---|---|
+| LLM 모델 | Claude Sonnet 5.5, global 프로필 | Sonnet 4.5는 Legacy(2027-04-08 EOL). 서울은 global 프로필만 지원 (4.1절) |
+| GitHub MCP tool | v2.3.0 기준 8개, `--tools`로 등록 | 4.2절 |
+| chunk | H2 하나 = chunk 하나, 측정 후 필요한 섹션만 분할 | 5.2절 |
+| RAG 통과 기준 | recall@5 ≥ 0.9, 20문항 | 5.2절 |
+| 거부 메시지 | 고정 문구 + 판정 사유 | 3.4절 |
+| 공식 문서 검색 | Tavily + fetch | 4.1절 |
+| qa 채점 | LLM-as-judge | 8.1절 |
+| 주제 판정 | Guard 노드의 별도 분류 단계 | 4.4절 |
 
 ## 12. 사전 준비
 
@@ -292,7 +306,7 @@ yml의 각 값에는 아래 출처가 있어야 하며, 인용 검사기가 자�
 
 | 단계 | 만드는 것 | 완료 확인 |
 |---|---|---|
-| **1. 골격·보안·RAG·변환** | 설정, 마스킹, 로깅, chunker, `j2a index`와 해시 검사, Converter ⇄ Validator 경로(의도는 CLI 명령으로 정하고 Guard는 2단계에서), `j2a convert <Jenkinsfile> [--lib <디렉터리>] [-o out.yml]` | `j2a index` → `j2a convert` 결과가 actionlint 통과, 인용이 가이드 실제 줄과 일치, `logs/`에 비밀값 없음(grep) |
+| **1. 골격·보안·RAG·변환** | 설정, 마스킹, 로깅, chunker, `j2a index`와 해시 검사, Converter ⇄ Validator 경로(의도는 CLI 명령으로 정하고 Guard는 2단계에서), `j2a convert <Jenkinsfile> [--lib <디렉터리>] [-o out.yml]` | Sonnet 5.5에서 Converter 구조화 출력이 동작(`tool_choice` 제약 확인), `j2a index` → `j2a convert` 결과가 actionlint 통과, 인용이 가이드 실제 줄과 일치, `logs/`에 비밀값 없음(grep) |
 | **2. Guard·질의응답·UI** | Guard를 진입점으로 연결, QA Agent, `j2a ask "질문"`, UI 변환·질문하기 탭 | 범위 밖 질문 거부, withCredentials 답변에 가이드 출처, UI와 CLI 결과 동일, 변환 탭 줄별 출처 표시, sec-001 입력 시 화면에 비밀값 없음 |
-| **3. GitHub MCP·HITL·PR** | MCP 연결과 allowlist 필터, Human Review와 SqliteSaver, `j2a pr <Jenkinsfile> --repo owner/repo [--name ci]`, `j2a resume <request_id>`, UI PR 생성·승인 대기 탭 | 테스트 저장소에 PR 생성. mock MCP로 승인 전 쓰기 0회, 거부 시 GitHub 호출 없음, 수정 yml의 Validator 재통과, 승인 후 yml 변경 시 중단, 재시작 후 `j2a resume`과 UI 새로 고침 후 이어서 승인, allowlist 밖 tool 미등록 |
+| **3. GitHub MCP·HITL·PR** | MCP 연결과 allowlist 필터, Human Review와 SqliteSaver, `j2a pr <Jenkinsfile> --repo owner/repo [--base main] [--name ci]`, `j2a resume <request_id>`, UI PR 생성·승인 대기 탭 | 테스트 저장소에 PR 생성. mock MCP로 승인 전 쓰기 0회, 거부 시 GitHub 호출 없음, 수정 yml의 Validator 재통과, 승인 후 yml 변경 시 중단, 재시작 후 `j2a resume`과 UI 새로 고침 후 이어서 승인, allowlist 밖 tool 미등록 |
 | **4. 평가** | `j2a eval` (8절), RAG recall@5 측정 (5.2절) | 유형별 통과율 리포트 출력 |

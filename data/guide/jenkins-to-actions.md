@@ -63,7 +63,7 @@
 | jq, yq, curl, zip | 최신 | - | - |
 
 - **linux-security runner**에는 추가로 Black Duck Detect 10.x와 SonarScanner CLI 7.x가 설치되어 있습니다.
-  - 다만 스캔은 직접 실행하지 않고, 10절의 `inner-actions/blackduck-scan@v2`를 씁니다.
+  - 다만 스캔은 직접 실행하지 않고, 6절의 `inner-actions/blackduck-scan@v2`를 씁니다(12절).
 
 ## 4. Runner 설치 도구: linux-docker, linux-gpu
 

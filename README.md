@@ -9,7 +9,7 @@ Jenkinsfile을 GitHub Actions 워크플로로 변환하고, 사람의 승인을 
 
 ## 준비
 
-- [ ] AWS 계정: Bedrock 모델 접근 권한(Sonnet 4.5, Titan v2)과 리전 확인
+- [ ] AWS 계정: Bedrock 모델 접근 권한(Sonnet 5.5 global 프로필, Titan v2)과 리전 확인
 - [x] Python 3.14 venv: `uv venv --python 3.14` (`.venv`, 3.14.8)
 - [ ] 의존성 설치 (목록은 CLAUDE.md)
 - [ ] `github-mcp-server`와 actionlint 바이너리 다운로드, 최소 권한 GitHub 토큰 발급
@@ -19,7 +19,7 @@ Jenkinsfile을 GitHub Actions 워크플로로 변환하고, 사람의 승인을 
 - [ ] PR 테스트용 본인 소유 저장소 1개 준비
 - [x] 사내 전환 가이드 md 작성 (`data/guide/jenkins-to-actions.md`, 데모용 가상 데이터)
 - [x] `eval/eval_set.json` 작성 (34건)
-- [ ] `eval/rag_samples.json` 작성
+- [x] `eval/rag_samples.json` 작성 (20문항)
 - [ ] 공개 저장소를 fork한 conversion 케이스 추가 (`run_check` 포함)
 
 ## 사용 (구현 예정)
@@ -27,7 +27,7 @@ Jenkinsfile을 GitHub Actions 워크플로로 변환하고, 사람의 승인을 
 ```bash
 j2a index                                        # 가이드 색인 + allowlist 생성
 j2a convert Jenkinsfile [--lib ./shared-lib] -o ci.yml  # 변환 (SL 소스는 선택)
-j2a pr Jenkinsfile --repo owner/repo [--name ci] # 변환 → 승인 → PR
+j2a pr Jenkinsfile --repo owner/repo [--base main] [--name ci]  # 변환 → 승인 → PR
 j2a resume <request_id>                          # 승인 대기 요청 이어서 진행
 j2a ask "withCredentials는 Actions에서 어떻게 써?"
 j2a eval                                         # 평가
