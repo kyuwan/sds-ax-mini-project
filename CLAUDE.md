@@ -14,6 +14,7 @@ Jenkins → GitHub Actions 전환 Agent 프로젝트입니다. 서비스 명세�
   - SERVICE.md 4.2절 allowlist의 tool만 등록합니다. merge, 삭제, 설정 변경 tool은 추가하지 않습니다.
   - GitHub tool은 PR Publisher 노드에만 넘깁니다. LLM 서브 에이전트(Converter, QA)에는 넘기지 않습니다.
 - **휴먼 인 더 루프**: PR 생성 전에는 반드시 Human Review 노드(`interrupt()`)에서 승인을 받습니다. 승인을 건너뛰는 옵션(`--yes`, 자동 승인 등)이나 경로는 테스트 코드를 포함해 어디에도 만들지 않습니다.
+  - 평가와 테스트는 그래프가 `interrupt()`에서 실제로 멈춘 뒤 `Command(resume=...)`로 결정을 넣습니다. 이것은 허용합니다. Human Review 노드 자체를 건너뛰는 것은 금지합니다.
 - **그래프**: LangGraph `StateGraph` + 라우터형 슈퍼바이저(Guard). 순서가 정해진 작업(검증, 승인, PR 생성)은 코드 노드로 구현합니다. 구성은 SERVICE.md 4.4절을 따릅니다.
 - **변환**: 사내 가이드 md에 근거가 없는 매핑은 만들지 않고 TODO로 남깁니다. 출처 인용 규칙은 SERVICE.md 6절을 따릅니다.
 - **평가**: `eval_set.json`은 평가에만 씁니다. 프롬프트·RAG 튜닝에는 쓰지 않습니다. RAG 파라미터는 `eval/rag_samples.json`으로만 측정합니다.

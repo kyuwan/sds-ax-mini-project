@@ -26,7 +26,7 @@ Jenkinsfile을 GitHub Actions 워크플로로 변환하고, 사람의 승인을 
 
 ```bash
 j2a index                                        # 가이드 색인 + allowlist 생성
-j2a convert Jenkinsfile -o ci.yml                # 변환
+j2a convert Jenkinsfile [--lib ./shared-lib] -o ci.yml  # 변환 (SL 소스는 선택)
 j2a pr Jenkinsfile --repo owner/repo [--name ci] # 변환 → 승인 → PR
 j2a resume <request_id>                          # 승인 대기 요청 이어서 진행
 j2a ask "withCredentials는 Actions에서 어떻게 써?"
