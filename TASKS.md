@@ -27,7 +27,7 @@ SERVICE.md 13절을 작업 단위로 나눈 목록입니다. 한 번에 하나�
   - 확인: `Jenkinsfile.min`으로 Converter만 호출해 `workflow_yaml`과 `citations`가 채워진 `ConvertResult`를 받음
 - [x] **T09 Validator 노드(actionlint만)**: `tools/actionlint.py`, 실패하면 오류를 새 메시지로 붙여 Converter로 돌려보내고 `attempts` +1
   - 확인: 깨진 yml은 오류 목록, 정상 yml은 통과하는 pytest (actionlint 없으면 skip)
-- [ ] **T10 graph/builder.py(변환 경로)**: 입력 마스킹 → Converter ⇄ Validator(최대 3회) → END, 3회 실패 시 실패 보고서로 종료
+- [x] **T10 graph/builder.py(변환 경로)**: 입력 마스킹 → Converter ⇄ Validator(최대 3회) → END, 3회 실패 시 실패 보고서로 종료
   - 확인: 가짜 LLM으로 "통과 경로"와 "3회 실패 후 종료" pytest 통과
 - [ ] **T11 `j2a convert <Jenkinsfile> [-o out.yml]`**: 그래프 실행, yml 저장, 간단한 보고서(TODO·시도 횟수) 출력
   - 확인: `uv run j2a convert tests/fixtures/Jenkinsfile.min -o out.yml` 후 `actionlint out.yml` 통과
