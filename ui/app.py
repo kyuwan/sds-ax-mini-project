@@ -15,7 +15,7 @@ from j2a.graph.builder import (
     resume_pr,
     review_view,
     run_conversion,
-    run_pr,
+    run_pr_from_conversion,
     run_request,
 )
 from j2a.graph.checkpoint import open_checkpointer
@@ -113,7 +113,8 @@ def run_convert(
 ) -> dict:
     """`j2a convert`와 같은 흐름으로 변환하고 기록을 남긴다.
 
-    화면에 쓸 값(모두 마스킹)을 돌려준다.
+    화면에 쓸 값(모두 마스킹)을 돌려준다. `state`는 [PR 만들기]가 다시 변환하지 않고 이어 가도록
+    남기는 변환 상태다(입력은 진입 노드에서 이미 마스킹됨). 화면에는 내보내지 않는다.
     """
     shared_lib = load_shared_lib_zip(lib_zip) if lib_zip is not None else None
     prepare(settings, "bedrock", "actionlint")
@@ -130,6 +131,11 @@ def run_convert(
         "citations": list(result.citations) if result is not None else [],
         "report": build_report(state),
         "passed": passed,
+        "source_name": source_name,
+        "state": {
+            key: state.get(key)
+            for key in ("jenkinsfile", "shared_lib", "result", "converter_messages", "attempts")
+        },
     }
 
 
@@ -208,24 +214,24 @@ def show_convert_result(out: dict, key: str = "convert") -> None:
     st.markdown(out["report"])
 
 
-def jenkinsfile_input(prefix: str = "") -> tuple[str, str]:
-    """Jenkinsfile 붙여넣기·업로드 입력. (텍스트, 입력 이름). 위젯 key는 prefix로 나눈다."""
+def jenkinsfile_input() -> tuple[str, str]:
+    """Jenkinsfile 붙여넣기·업로드 입력. (텍스트, 입력 이름)."""
     st.markdown("**① Jenkinsfile**")
     mode = st.radio(
         "입력 방식",
         [PASTE, UPLOAD],
         horizontal=True,
-        key=f"{prefix}jenkinsfile_mode",
+        key="jenkinsfile_mode",
         label_visibility="collapsed",
     )
     if mode == UPLOAD:
-        uploaded = st.file_uploader("Jenkinsfile 업로드", key=f"{prefix}jenkinsfile_upload")
+        uploaded = st.file_uploader("Jenkinsfile 업로드", key="jenkinsfile_upload")
         text = uploaded.getvalue().decode("utf-8") if uploaded is not None else ""
         return text, uploaded.name if uploaded is not None else UPLOAD
     text = st.text_area(
         "Jenkinsfile 붙여 넣기",
         height=220,
-        key=f"{prefix}jenkinsfile_text",
+        key="jenkinsfile_text",
         label_visibility="collapsed",
         placeholder="pipeline { ... }",
     )
@@ -235,7 +241,7 @@ def jenkinsfile_input(prefix: str = "") -> tuple[str, str]:
 def convert_tab(settings) -> None:
     st.caption(
         "Jenkinsfile을 붙여 넣거나 올리면 GitHub Actions 워크플로로 바꾸고, "
-        "yml 줄마다 근거를 표시합니다."
+        "yml 줄마다 근거를 표시합니다. 통과한 결과는 사람이 승인한 뒤 PR로 만들 수 있습니다."
     )
     source_col, option_col = st.columns([3, 2])
     with source_col, st.container(border=True):
@@ -265,16 +271,31 @@ def convert_tab(settings) -> None:
                         source_name,
                     )
                 st.session_state["convert"] = out
+                st.session_state.pop("pr", None)  # 새 변환이면 이전 PR 진행은 버린다
             except (StopRequest, SharedLibError) as exc:
                 st.session_state.pop("convert", None)
+                st.session_state.pop("pr", None)
                 st.error(mask(str(exc)))
-    if "convert" in st.session_state:
-        show_convert_result(st.session_state["convert"])
+    if "convert" not in st.session_state:
+        return
+    current = st.session_state.get("pr")
+    if current is not None and current["view"] is not None:
+        # 승인 화면에 같은 yml·근거·보고서가 나오므로 변환 결과 화면 대신 보여 준다
+        st.divider()
+        reviewer = reviewer_input()
+        show_review_screen(settings, current, reviewer)
+        return
+    out = st.session_state["convert"]
+    show_convert_result(out)
+    if out["passed"]:
+        st.divider()
+        pr_section(settings, out, current)
 
 
-# --- PR 생성 탭 --------------------------------------------------------------
-# 흐름: 입력 → run_pr(승인 화면에서 멈춤) → 승인·수정·거부 → resume_pr. CLI `j2a pr`과 같은 함수를
-# 부르고, 결정도 같은 함수(approve_decision 등)로 만든다. 자동 승인은 없다.
+# --- 변환 탭: PR 만들기 ------------------------------------------------------
+# 흐름: 변환 통과 → [PR 만들기](run_pr_from_conversion: 다시 검증 후 승인 화면에서 멈춤)
+# → 승인·수정·거부 → resume_pr. CLI `j2a pr`과 같은 그래프·검사·결정 함수(approve_decision 등)를
+# 쓴다. 자동 승인은 없다.
 
 
 def pr_graph(saver):
@@ -299,8 +320,8 @@ def pr_snapshot(state: dict, source_name: str, step: int = 0) -> dict:
     }
 
 
-def start_pr(settings, form: dict) -> dict:
-    """`j2a pr`과 같은 사전 검사 뒤 변환해 승인 화면까지 진행한다."""
+def start_pr(settings, conversion: dict, form: dict) -> dict:
+    """`j2a pr`과 같은 사전 검사 뒤, 변환 결과를 다시 검증해 승인 화면까지 진행한다."""
     repo = normalize_repo(form["repo"])
     if repo is None:
         raise StopRequest("저장소는 owner/repo 형식이어야 합니다.")
@@ -308,7 +329,6 @@ def start_pr(settings, form: dict) -> dict:
         normalize_name(form["name"] or None)
     except InvalidName as exc:
         raise StopRequest(str(exc)) from exc
-    shared_lib = load_shared_lib_zip(form["lib"]) if form["lib"] is not None else None
     prepare(settings, "bedrock", "actionlint", "github")
     try:
         check_tool_names(settings.github_tools)
@@ -316,17 +336,16 @@ def start_pr(settings, form: dict) -> dict:
         raise StopRequest(str(exc)) from exc
     with open_checkpointer(settings.checkpoint_db) as saver:
         try:
-            state = run_pr(
-                form["jenkinsfile"],
+            state = run_pr_from_conversion(
+                conversion["state"],
                 repo,
                 pr_graph(saver),
                 base=form["base"] or DEFAULT_BASE,
                 name=form["name"] or None,
-                shared_lib=shared_lib,
             )
         except GuideIndexMissing as exc:
             raise StopRequest(f"{exc} 먼저 `j2a index`를 실행하세요.") from exc
-    return pr_snapshot(state, form["source_name"])
+    return pr_snapshot(state, conversion["source_name"])
 
 
 def decide_pr(settings, current: dict, decision: dict) -> dict:
@@ -435,56 +454,43 @@ def show_pr_result(current: dict) -> None:
                 st.markdown(current["report"])
 
 
-def pr_tab(settings) -> None:
-    st.caption(
-        "Jenkinsfile을 변환한 뒤 승인 화면에서 사람이 확인하고 승인해야 PR을 만듭니다. "
-        "승인 전에는 GitHub에 쓰지 않습니다."
-    )
-    reviewer = st.text_input(
+def reviewer_input() -> str:
+    """결정자 이름 입력 칸. 데모에서는 이 이름을 승인 로그의 결정한 사람으로 남긴다."""
+    return st.text_input(
         "결정자 이름 (승인 로그에 기록합니다)", key="pr_reviewer", placeholder="홍길동"
     ).strip()
-    current = st.session_state.get("pr")
-    if current is not None and current["view"] is not None:
-        show_review_screen(settings, current, reviewer)
-        return
 
-    source_col, option_col = st.columns([3, 2])
-    with source_col, st.container(border=True):
-        text, source_name = jenkinsfile_input("pr_")
-    with option_col, st.container(border=True):
-        st.markdown("**② PR 대상**")
-        repo = st.text_input("저장소 (owner/repo)", key="pr_repo")
-        base = st.text_input("base 브랜치", value=DEFAULT_BASE, key="pr_base")
-        name = st.text_input("워크플로 이름 (비우면 ci)", key="pr_name")
-        with st.expander("고급 기능", expanded=False):
-            lib = st.file_uploader(
-                "Shared Library: vars/·src/ 구조를 그대로 묶은 zip", type=["zip"], key="pr_lib"
-            )
-        clicked = st.button(
-            "변환하고 승인 화면 열기", type="primary", key="pr_start", width="stretch"
-        )
+
+def pr_section(settings, out: dict, current: dict | None) -> None:
+    """검증을 통과한 변환 결과 아래의 PR 만들기 영역."""
+    st.subheader("이 결과로 PR 만들기")
+    st.caption(
+        "위 yml을 다시 검증한 뒤 승인 화면에서 멈춥니다. 사람이 승인해야 PR을 만들고, "
+        "승인 전에는 GitHub에 쓰지 않습니다."
+    )
     if current is not None:
         show_pr_result(current)
-    if clicked:
-        if not text.strip():
-            st.warning("Jenkinsfile을 붙여 넣거나 올리세요.")
-            return
-        log_event("ui.pr", chars=len(text), lib=lib is not None)
-        form = {
-            "jenkinsfile": text.replace("\r\n", "\n"),
-            "source_name": source_name,
-            "repo": repo,
-            "base": base.strip(),
-            "name": name.strip(),
-            "lib": lib.getvalue() if lib else None,
-        }
-        try:
-            with st.spinner("변환하고 검증하는 중입니다… (1~2분 걸릴 수 있습니다)"):
-                st.session_state["pr"] = start_pr(settings, form)
-        except (StopRequest, SharedLibError) as exc:
-            st.error(mask(str(exc)))
-            return
-        st.rerun()
+    with st.container(border=True):
+        reviewer_input()
+        repo_col, base_col, name_col = st.columns(3)
+        with repo_col:
+            repo = st.text_input("저장소 (owner/repo)", key="pr_repo")
+        with base_col:
+            base = st.text_input("base 브랜치", value=DEFAULT_BASE, key="pr_base")
+        with name_col:
+            name = st.text_input("워크플로 이름 (비우면 ci)", key="pr_name")
+        clicked = st.button("PR 만들기 (승인 화면 열기)", type="primary", key="pr_start")
+    if not clicked:
+        return
+    log_event("ui.pr", source="convert")
+    form = {"repo": repo, "base": base.strip(), "name": name.strip()}
+    try:
+        with st.spinner("다시 검증하고 저장소를 확인하는 중입니다…"):
+            st.session_state["pr"] = start_pr(settings, out, form)
+    except StopRequest as exc:
+        st.error(mask(str(exc)))
+        return
+    st.rerun()
 
 
 # --- 질문하기 탭 -------------------------------------------------------------
@@ -694,7 +700,7 @@ def header_html(settings) -> str:
         HEADER_CSS
         + '<div class="j2a-header"><div>'
         + '<div class="title">J2A · Jenkins → GitHub Actions 전환 포털</div>'
-        + '<div class="sub">변환: Jenkinsfile → 워크플로 yml · PR 생성: 승인 후 PR'
+        + '<div class="sub">변환: Jenkinsfile → 워크플로 yml → 승인 후 PR'
         + " · 질문하기: 전환 관련 질의응답 · 변환 기록: 최근 변환 다시 보기</div>"
         + '</div><div class="right">'
         + '<span class="badge">DEMO</span><span class="badge">localhost 전용</span>'
@@ -715,13 +721,9 @@ def main() -> None:
     st.html(header_html(settings))
     if not index_gate(settings):
         st.stop()
-    tab_convert, tab_pr, tab_ask, tab_history = st.tabs(
-        ["변환", "PR 생성", "질문하기", "변환 기록"]
-    )
+    tab_convert, tab_ask, tab_history = st.tabs(["변환", "질문하기", "변환 기록"])
     with tab_convert:
         convert_tab(settings)
-    with tab_pr:
-        pr_tab(settings)
     with tab_ask:
         ask_tab(settings)
     with tab_history:

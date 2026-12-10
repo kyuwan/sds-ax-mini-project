@@ -1,4 +1,6 @@
-"""UI PR 생성 탭 테스트 (T39). Streamlit `AppTest`로 실제 화면 스크립트를 돌린다.
+"""UI 변환 탭의 PR 만들기 테스트 (T39). Streamlit `AppTest`로 실제 화면 스크립트를 돌린다.
+
+변환 탭에서 변환한 뒤 같은 탭에서 PR을 시작한다. 다시 변환하지 않는다.
 
 가짜 Converter·검증·GitHub MCP와 임시 SqliteSaver를 쓴다. 결정은 화면의 버튼으로만 넣는다.
 승인 화면(`interrupt`)에서 실제로 멈춘 뒤 이어 가며, 승인을 건너뛰는 경로는 없다.
@@ -50,11 +52,10 @@ def pr_ui(monkeypatch, tmp_path):
     monkeypatch.setattr(validator_mod, "validate_workflow", lambda text: list(lint["errors"]))
     github = FakeGitHub()
     real_build_graph = builder_mod.build_graph
+    model = fake_agent_model([convert_reply(YML)] * 6)  # 그래프끼리 같은 가짜 모델을 쓴다
 
     def build_graph(checkpointer=None):
-        agent = build_converter(
-            model=fake_agent_model([convert_reply(YML)] * 3), tools=[search_internal_guide]
-        )
+        agent = build_converter(model=model, tools=[search_internal_guide])
         return real_build_graph(
             converter_agent=agent,
             checkpointer=checkpointer,
@@ -63,13 +64,18 @@ def pr_ui(monkeypatch, tmp_path):
         )
 
     monkeypatch.setattr(builder_mod, "build_graph", build_graph)
-    return {"github": github, "lint": lint}
+    return {"github": github, "lint": lint, "model": model}
+
+
+def convert() -> AppTest:
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    at.text_area(key="jenkinsfile_text").input("pipeline { agent any }")
+    return at.button(key="convert_button").click().run()
 
 
 def start_review(reviewer: str = "kim", repo: str = "octo/app") -> AppTest:
-    at = AppTest.from_file(APP, default_timeout=30).run()
+    at = convert()
     at.text_input(key="pr_reviewer").input(reviewer)
-    at.text_area(key="pr_jenkinsfile_text").input("pipeline { agent any }")
     at.text_input(key="pr_repo").input(repo)
     return at.button(key="pr_start").click().run()
 
@@ -88,6 +94,35 @@ def text(at: AppTest) -> str:
         [e.value for e in at.error] + [i.value for i in at.info] + [w.value for w in at.warning]
     )
     return "\n".join(parts)
+
+
+def test_tabs_have_no_separate_pr_tab(pr_ui):
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    assert [t.label for t in at.tabs] == ["변환", "질문하기", "변환 기록"]
+
+
+def test_pr_section_appears_after_passing_conversion(pr_ui):
+    at = convert()
+    assert not at.exception
+    assert "이 결과로 PR 만들기" in [h.value for h in at.subheader]
+    assert pr_ui["github"].names == []  # PR을 시작하기 전에는 GitHub를 부르지 않음
+
+
+def test_failed_conversion_has_no_pr_section(pr_ui):
+    pr_ui["lint"]["errors"] = ["1:1: 일부러 낸 오류"]
+    at = convert()
+    assert not at.exception
+    assert not [b for b in at.button if b.key == "pr_start"]
+
+
+def test_review_starts_without_converting_again(pr_ui):
+    at = convert()
+    calls = len(pr_ui["model"].seen)
+    at.text_input(key="pr_reviewer").input("kim")
+    at.text_input(key="pr_repo").input("octo/app")
+    at = at.button(key="pr_start").click().run()
+    assert "승인 화면" in [h.value for h in at.subheader]
+    assert len(pr_ui["model"].seen) == calls
 
 
 def test_review_screen_shows_target_and_waits(pr_ui):
