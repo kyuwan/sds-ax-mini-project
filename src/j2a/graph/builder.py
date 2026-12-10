@@ -17,6 +17,7 @@ import uuid
 from typing import Literal
 
 from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command
 
 from j2a.graph.agents.converter import build_converter, make_converter_node
 from j2a.graph.agents.qa import make_qa_node
@@ -282,3 +283,43 @@ def run_request(
         shared_lib=shared_lib,
     )
     return _invoke(graph, state)
+
+
+def run_pr(
+    jenkinsfile: str,
+    repo: str,
+    graph,
+    base: str = "main",
+    name: str | None = None,
+    shared_lib: dict[str, str] | None = None,
+    request_id: str | None = None,
+) -> J2AState:
+    """PR 요청을 시작해 승인 화면(`interrupt`)이나 끝까지 진행한다. `j2a pr`과 UI가 쓴다.
+
+    graph는 checkpointer를 붙여 만든 것이어야 한다. 멈췄으면 결과에 `__interrupt__`가 있다.
+    """
+    state = initial_state(
+        request_id or str(uuid.uuid4()), "pr", jenkinsfile=jenkinsfile, shared_lib=shared_lib
+    )
+    state.update(repo=repo, pr_base=base, pr_name=name)
+    return _invoke(graph, state)
+
+
+def resume_pr(request_id: str, decision: dict, graph) -> J2AState:
+    """승인 화면에서 받은 결정을 넣어 이어 간다. 결정은 Human Review 노드가 코드로 검사한다."""
+    with bind_request_id(request_id):
+        log_event("review.resume", decision=str(decision.get("decision")))
+        final = graph.invoke(Command(resume=decision), config=thread_config(request_id))
+        log_event(
+            "request.end",
+            intent=final.get("intent"),
+            status=_status(final),
+            attempts=final.get("attempts", 0),
+        )
+    return final
+
+
+def review_view(final: J2AState) -> dict | None:
+    """승인 화면에서 멈춰 있으면 화면 데이터, 끝났으면 None."""
+    interrupts = final.get("__interrupt__")  # type: ignore[call-overload]
+    return interrupts[0].value if interrupts else None

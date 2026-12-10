@@ -57,14 +57,9 @@ def fake_server(monkeypatch):
     state["results"] = {}
 
     @asynccontextmanager
-    async def create_session(connection, **_):
+    async def open_session(connection):
         state["connections"].append(connection)
-
-        class Session:
-            async def initialize(self):
-                return None
-
-        yield Session()
+        yield object()
 
     async def load_tools(session, **_):
         return [
@@ -72,7 +67,7 @@ def fake_server(monkeypatch):
             for n in state["names"]
         ]
 
-    monkeypatch.setattr(github_mcp, "create_session", create_session)
+    monkeypatch.setattr(github_mcp, "open_session", open_session)
     monkeypatch.setattr(github_mcp, "load_mcp_tools", load_tools)
     return state
 
