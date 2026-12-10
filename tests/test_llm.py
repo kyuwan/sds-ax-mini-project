@@ -5,7 +5,7 @@ from dataclasses import replace
 import pytest
 
 from j2a.config import ConfigError, load_settings
-from j2a.llm import get_chat_model
+from j2a.llm import get_chat_model, get_embeddings
 
 FAKE_ENV = {
     "AWS_ACCESS_KEY_ID": "test-access-key",
@@ -37,3 +37,16 @@ def test_effort_sent_and_no_temperature(settings):
 def test_missing_bedrock_key_raises(settings):
     with pytest.raises(ConfigError, match="BEDROCK_MODEL_ID"):
         get_chat_model(replace(settings, bedrock_model_id=None))
+
+
+def test_embeddings_use_settings(settings):
+    emb = get_embeddings(settings)
+    assert emb.model_id == "test-embedding"
+    assert emb.region_name == "ap-northeast-2"
+    assert emb.dimensions == 1024
+    assert emb.normalize is True
+
+
+def test_embeddings_missing_key_raises(settings):
+    with pytest.raises(ConfigError, match="BEDROCK_EMBEDDING_MODEL_ID"):
+        get_embeddings(replace(settings, bedrock_embedding_model_id=None))
