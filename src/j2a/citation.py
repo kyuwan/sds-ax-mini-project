@@ -12,6 +12,8 @@ Converter가 낸 `citations`를 코드로 검사한다. Chroma를 거치지 않�
   5. 근거(느슨한 기준, 경로 단위): 같은 경로의 인용 줄 중 하나라도 값의 조각(스칼라, 목록 원소,
      여러 줄 문자열의 각 줄) 하나를 담고 있으면 통과. 한 인용은 출처를, 다른 인용은 근거를
      보일 수 있다. `secrets.*` 값은 이름 규칙(아래)으로 판정하므로 근거 검사를 하지 않는다.
+     `run`은 하나 더 허용한다: 명령의 단어 토큰(영문·숫자·`_`)이 모두 인용한 줄들 어딘가에
+     있으면 통과. 지우기·순서 바꾸기·가이드 규칙으로 바꾸기는 되고, 새 단어를 넣으면 안 된다.
 
 (2) 필드별 규칙 (`check_field_rules`, SERVICE.md 6.1절)
   - 예외: `${{ github.* }}`, `${{ secrets.GITHUB_TOKEN }}` 식으로만 된 값, 최상위 `name`
@@ -49,6 +51,7 @@ _EXEMPT_EXPR = re.compile(r"\$\{\{\s*(?:github\.[^}]*?|secrets\.GITHUB_TOKEN)\s*
 _CREDENTIAL_ID = re.compile(r"""(?:credentialsId\s*:\s*|credentials\(\s*)['"]([^'"]+)['"]""")
 _DEFAULT_BULLET = re.compile(r"^(\s*)[-*]\s+\*\*기본값\*\*")
 _TABLE_SECRET = re.compile(r"`([A-Z0-9_]+)`")
+_WORD = re.compile(r"\w+")
 _QUOTES = str.maketrans("", "", "'\"`")
 _BOOL_TAG = "tag:yaml.org,2002:bool"
 _NULL_TEXTS = {"", "null", "~"}
@@ -129,6 +132,12 @@ def _pieces(value: Any) -> list[str]:
             for expr in _EXPR.findall(line):
                 pieces.extend([_norm(expr), _norm(expr.rsplit(".", 1)[-1])])
     return [p for p in pieces if p]
+
+
+def _run_tokens(value: Any) -> list[str]:
+    """`run` 명령의 단어 토큰. secret 참조와 예외 식(`github.*` 등)은 빼고 센다."""
+    text = _EXEMPT_EXPR.sub(" ", _SECRET_EXPR.sub(" ", _text(value)))
+    return _WORD.findall(text)
 
 
 def resolve_path(doc: Any, path: str) -> tuple[bool, Any]:
@@ -286,6 +295,10 @@ def _check_one(
     return None, _Cited(yaml_path, source.strip(), file, line_no)
 
 
+def _is_run_path(path: str) -> bool:
+    return path == "run" or path.endswith(".run")
+
+
 def _collect(
     result: ConvertResult, doc: Any, sources: dict[str, list[str]]
 ) -> tuple[list[str], list[_Cited]]:
@@ -302,13 +315,27 @@ def _collect(
     for c in cited:
         by_path.setdefault(c.yaml_path, []).append(c)
     for path, group in by_path.items():
-        pieces = _pieces(resolve_path(doc, path)[1])
+        value = resolve_path(doc, path)[1]
+        pieces = _pieces(value)
         lines = [_norm(sources[c.file][c.line - 1]) for c in group]
-        if pieces and not any(p in line for p in pieces for line in lines):
-            srcs = ", ".join(c.source for c in group)
+        if not pieces or any(p in line for p in pieces for line in lines):
+            continue
+        srcs = ", ".join(c.source for c in group)
+        if _is_run_path(path):
+            cited_words = {w for c in group for w in _WORD.findall(sources[c.file][c.line - 1])}
+            missing = [w for w in dict.fromkeys(_run_tokens(value)) if w not in cited_words]
+            if not missing:
+                continue
+            shown = ", ".join(missing[:5]) + (" 등" if len(missing) > 5 else "")
             errors.append(
-                f"{path}: {srcs} - 인용한 줄에 값의 근거가 없습니다. 값이 나오는 줄을 인용하세요."
+                f"{path}: {srcs} - 인용한 줄에 값의 근거가 없습니다. "
+                f"명령의 단어 '{shown}'이 인용한 줄 어디에도 없습니다. "
+                "원본 명령 줄과, 명령을 바꿨다면 그 근거인 가이드 규칙 줄을 함께 인용하세요."
             )
+            continue
+        errors.append(
+            f"{path}: {srcs} - 인용한 줄에 값의 근거가 없습니다. 값이 나오는 줄을 인용하세요."
+        )
     return errors, cited
 
 
