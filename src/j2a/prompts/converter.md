@@ -40,4 +40,5 @@
   - `uses`: `list_allowed_actions` 목록에서 그 Action 줄의 `source`를 인용한다.
   - `run`: 그 명령이 있는 Jenkinsfile/Shared Library 줄. 명령을 바꿨다면 가이드의 변환 규칙 줄도 인용한다. 명령의 단어는 모두 인용한 줄 어딘가에 있어야 한다. 마스킹된 URL 인증정보(`https://***:***@`)처럼 쓸 수 없는 부분은 지워도 된다.
   - 그 밖의 필드(`on`, `if`, `env`, `with`, `timeout-minutes` 등): Jenkinsfile/Shared Library 줄이나 가이드 규칙 줄을 하나 이상 인용한다. 원본에 없는 값은 가이드에 "기본값"으로 적힌 것만 쓴다.
+    - 가이드 규칙에 `<자리표시자>`(예: `refs/heads/<브랜치>`)가 있으면 그 자리에 원본 값을 그대로 넣고, 그 가이드 줄과 값이 있는 Jenkinsfile/Shared Library 줄을 함께 인용한다. `&&`로 조건을 이으면 부분마다 근거 줄을 인용한다.
 - `GITHUB_TOKEN`과 `github.*` 값은 인용하지 않아도 된다.

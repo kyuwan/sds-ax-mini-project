@@ -14,6 +14,8 @@ Converter가 낸 `citations`를 코드로 검사한다. Chroma를 거치지 않�
      보일 수 있다. `secrets.*` 값은 이름 규칙(아래)으로 판정하므로 근거 검사를 하지 않는다.
      `run`은 하나 더 허용한다: 명령의 단어 토큰(영문·숫자·`_`)이 모두 인용한 줄들 어딘가에
      있으면 통과. 지우기·순서 바꾸기·가이드 규칙으로 바꾸기는 되고, 새 단어를 넣으면 안 된다.
+     그 밖의 경로는 자리표시자 치환도 허용한다: 인용한 가이드 줄의 `<자리표시자>`가 든 틀에
+     인용한 원본 줄의 값을 넣으면 yml 값이 되는 경우. `&&`·`||` 조건은 부분마다 본다.
 
 (2) 필드별 규칙 (`check_field_rules`, SERVICE.md 6.1절)
   - 예외: `${{ github.* }}`, `${{ secrets.GITHUB_TOKEN }}` 식으로만 된 값, 최상위 `name`
@@ -52,6 +54,11 @@ _CREDENTIAL_ID = re.compile(r"""(?:credentialsId\s*:\s*|credentials\(\s*)['"]([^
 _DEFAULT_BULLET = re.compile(r"^(\s*)[-*]\s+\*\*기본값\*\*")
 _TABLE_SECRET = re.compile(r"`([A-Z0-9_]+)`")
 _WORD = re.compile(r"\w+")
+_PLACEHOLDER = re.compile(r"<[^<>\s]+>")
+_CODE_SPAN = re.compile(r"`([^`]+)`")
+_TABLE_CELL = re.compile(r"(?<!\\)\|")
+_YAML_KEY = re.compile(r"^[\w-]+:\s+")
+_CONDITION_SPLIT = re.compile(r"&&|\|\|")
 _QUOTES = str.maketrans("", "", "'\"`")
 _BOOL_TAG = "tag:yaml.org,2002:bool"
 _NULL_TEXTS = {"", "null", "~"}
@@ -299,8 +306,79 @@ def _is_run_path(path: str) -> bool:
     return path == "run" or path.endswith(".run")
 
 
+def _guide_templates(line: str) -> list[re.Pattern[str]]:
+    """가이드 줄의 코드 조각 중 `<자리표시자>`가 든 것을 비교용 정규식으로 바꾼다.
+
+    표 줄이면 첫 칸(Jenkins 쪽)은 빼고 본다. `if: ` 같은 앞 키는 떼고, 같은 자리표시자가
+    두 번 나오면 같은 값이어야 한다. 비교는 `_norm`을 거친 텍스트끼리 한다.
+    """
+    text = line.strip()
+    if text.startswith("|"):
+        text = "|".join(_TABLE_CELL.split(text)[2:])
+    patterns = []
+    for span in _CODE_SPAN.findall(text):
+        body = _norm(_YAML_KEY.sub("", span.strip()))
+        names = _PLACEHOLDER.findall(body)
+        # 자리표시자만 있는 조각(설명 칸의 `<브랜치>` 등)은 아무 값에나 맞으므로 틀로 쓰지 않는다
+        if not names or not _WORD.search(_PLACEHOLDER.sub("", body)):
+            continue
+        literals = _PLACEHOLDER.split(body)
+        regex, seen = re.escape(literals[0]), {}
+        for name, literal in zip(names, literals[1:], strict=True):
+            if name in seen:
+                regex += f"(?P={seen[name]})"
+            else:
+                seen[name] = f"p{len(seen)}"
+                regex += f"(?P<{seen[name]}>.+?)"
+            regex += re.escape(literal)
+        patterns.append(re.compile(regex))
+    return patterns
+
+
+def _in_line(value: str, line: str) -> bool:
+    """원본 줄에 값이 단어 단위로 있는지 (`master`가 `mastery`에 걸리지 않게)."""
+    return re.search(rf"(?<![\w-]){re.escape(value)}(?![\w-])", line) is not None
+
+
+def _template_supported(
+    value: Any, group: list[_Cited], sources: dict[str, list[str]], origin_files: frozenset[str]
+) -> bool:
+    """가이드 규칙의 `<자리표시자>`에 원본 값을 넣어 만든 값인지 (SERVICE.md 6.1절).
+
+    `&&`·`||`로 이은 조건은 부분마다 본다. 각 부분은 인용한 줄에 그대로 있거나, 인용한
+    가이드 줄의 틀과 맞고 자리표시자 값이 모두 인용한 원본(Jenkinsfile, SL) 줄에 있어야 한다.
+    """
+    if not isinstance(value, str):
+        return False
+    text = value.strip()
+    if m := _EXPR.fullmatch(text):
+        text = m.group(1)
+    guide = [sources[c.file][c.line - 1] for c in group if c.file not in origin_files]
+    origin = [_norm(sources[c.file][c.line - 1]) for c in group if c.file in origin_files]
+    templates = [p for line in guide for p in _guide_templates(line)]
+    if not templates or not origin:
+        return False
+    lines = [_norm(sources[c.file][c.line - 1]) for c in group]
+    for part in _CONDITION_SPLIT.split(_norm(text)):
+        part = part.strip()
+        while part.startswith("(") and part.endswith(")"):
+            part = part[1:-1].strip()
+        if not part or any(part in line for line in lines):
+            continue
+        if not any(
+            (m := p.fullmatch(part))
+            and all(any(_in_line(v, o) for o in origin) for v in m.groupdict().values())
+            for p in templates
+        ):
+            return False
+    return True
+
+
 def _collect(
-    result: ConvertResult, doc: Any, sources: dict[str, list[str]]
+    result: ConvertResult,
+    doc: Any,
+    sources: dict[str, list[str]],
+    origin_files: frozenset[str] = frozenset({JENKINSFILE_SOURCE}),
 ) -> tuple[list[str], list[_Cited]]:
     errors: list[str] = []
     cited: list[_Cited] = []
@@ -333,8 +411,12 @@ def _collect(
                 "원본 명령 줄과, 명령을 바꿨다면 그 근거인 가이드 규칙 줄을 함께 인용하세요."
             )
             continue
+        if _template_supported(value, group, sources, origin_files):
+            continue
         errors.append(
-            f"{path}: {srcs} - 인용한 줄에 값의 근거가 없습니다. 값이 나오는 줄을 인용하세요."
+            f"{path}: {srcs} - 인용한 줄에 값의 근거가 없습니다. 값이 나오는 줄을 인용하세요. "
+            "가이드 규칙의 `<자리표시자>`에 원본 값을 넣었다면 그 가이드 줄과 값이 있는 원본 줄을 "
+            "함께 인용하세요."
         )
     return errors, cited
 
@@ -447,9 +529,9 @@ def check_citations(
         return ["yml을 파싱할 수 없어 인용을 검사하지 못했습니다."]
     lib = dict(shared_lib or {})
     sources = load_sources(jenkinsfile, guide_dir, root, lib)
-    errors, cited = _collect(result, doc, sources)
-
     origin = frozenset({JENKINSFILE_SOURCE, *lib})
+    errors, cited = _collect(result, doc, sources, origin)
+
     allowed_uses = {a["uses"] for a in load_allowlist(allowlist_path)["actions"]}
     guide_lines = [line for f, ls in sources.items() if f not in origin for line in ls]
     origin_text = "\n".join([jenkinsfile, *lib.values()])
