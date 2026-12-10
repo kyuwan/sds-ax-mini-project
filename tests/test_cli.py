@@ -134,6 +134,7 @@ def fake_convert(monkeypatch):
     def setup(validations):
         queue = list(validations)
         monkeypatch.setattr(validator_mod, "validate_workflow", lambda y: queue.pop(0))
+        monkeypatch.setattr(validator_mod, "check_citations", lambda *a, **k: [])
         model = fake_agent_model([result_msg() for _ in validations])
         agent = build_converter(model=model, tools=[search_internal_guide])
         monkeypatch.setattr(cli, "load_settings", lambda: OkSettings())

@@ -26,7 +26,16 @@ def test_private_key_block_body_is_masked(masker: Masker) -> None:
     )
     result = masker.mask(text)
     assert "fakeLINE" not in result
-    assert result == f"-----BEGIN RSA PRIVATE KEY-----\n{MASK}\n-----END RSA PRIVATE KEY-----"
+    assert result == f"-----BEGIN RSA PRIVATE KEY-----\n{MASK}\n\n-----END RSA PRIVATE KEY-----"
+
+
+def test_private_key_masking_keeps_line_count(masker: Masker) -> None:
+    # 줄 수가 같아야 마스킹한 Jenkinsfile의 줄 번호가 원본과 맞는다
+    text = "a\n-----BEGIN PRIVATE KEY-----\nl1\nl2\nl3\n-----END PRIVATE KEY-----\nsh 'make'"
+    result = masker.mask(text)
+    assert len(result.splitlines()) == len(text.splitlines())
+    assert result.splitlines()[-1] == "sh 'make'"
+    assert "l2" not in result
 
 
 def test_openssh_private_key_is_masked(masker: Masker) -> None:

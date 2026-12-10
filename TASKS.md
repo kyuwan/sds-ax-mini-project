@@ -48,7 +48,7 @@ SERVICE.md 13절을 작업 단위로 나눈 목록입니다. 한 번에 하나�
   - 확인: 정상 인용 통과, 없는 줄·없는 파일 인용은 오류인 pytest
 - [x] **T18 citation.py (2) 필드별 규칙**: SERVICE.md 6.1절(`runs-on`·`secrets.*`는 가이드만, `uses`는 allowlist 일치, 기본값 규칙, `GITHUB_TOKEN`·`github.*` 예외)
   - 확인: 필드별 정상·오류 케이스 pytest 통과
-- [ ] **T19 Validator에 인용 검사 연결**: actionlint + 인용 검사, 재시도 시 이전 메시지를 고치지 않고 새 메시지로 오류 전달
+- [x] **T19 Validator에 인용 검사 연결**: actionlint + 인용 검사, 재시도 시 이전 메시지를 고치지 않고 새 메시지로 오류 전달
   - 확인: 가짜 LLM으로 인용 실패 → 2회차에 오류 메시지 수신, 이전 메시지는 그대로인 pytest
 - [ ] **T20 변환 보고서**: 변환 항목과 출처, TODO, 미변환 항목과 이유, 등록할 secret, 검증 결과(시도 횟수)
   - 확인: convert 출력 보고서에 다섯 항목 제목이 모두 있음

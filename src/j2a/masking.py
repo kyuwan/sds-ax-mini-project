@@ -48,6 +48,17 @@ def _is_reference(value: str) -> bool:
     return value.startswith(_REFERENCE_PREFIXES) or bool(_FUNCTION_CALL.match(value))
 
 
+def _mask_private_key(match: re.Match[str]) -> str:
+    """키 본문을 가리되 줄 수는 그대로 둔다. 인용 `Jenkinsfile:줄`이 원본 줄과 맞게 하기 위해서다.
+
+    본문의 첫 내용 줄만 `***`로 바꾸고 나머지 내용 줄은 비운다.
+    """
+    body = match[2].split("\n")
+    first = next((i for i, part in enumerate(body) if part.strip()), None)
+    masked = [MASK if i == first else "" for i in range(len(body))]
+    return match[1] + "\n".join(masked) + match[3]
+
+
 def _mask_key_value(match: re.Match[str]) -> str:
     value = match["value"]
     quote = value[0] if value[0] in "\"'" else ""
@@ -79,7 +90,7 @@ class Masker:
 
     def mask(self, text: str) -> str:
         """SERVICE.md 4.3절 탐지 패턴을 순서대로 적용한 텍스트를 돌려준다."""
-        text = _PRIVATE_KEY.sub(rf"\1\n{MASK}\n\3", text)
+        text = _PRIVATE_KEY.sub(_mask_private_key, text)
         text = _URL_CREDENTIALS.sub(rf"\1{MASK}:{MASK}@", text)
         text = _GITHUB_TOKEN.sub(MASK, text)
         text = _AWS_ACCESS_KEY.sub(MASK, text)
