@@ -50,3 +50,14 @@ def test_embeddings_use_settings(settings):
 def test_embeddings_missing_key_raises(settings):
     with pytest.raises(ConfigError, match="BEDROCK_EMBEDDING_MODEL_ID"):
         get_embeddings(replace(settings, bedrock_embedding_model_id=None))
+
+
+def test_max_tokens_sent(settings):
+    assert get_chat_model(settings).max_tokens == 32000
+    model = get_chat_model(replace(settings, bedrock_max_tokens=8000))
+    assert model.max_tokens == 8000
+
+
+def test_read_timeout_raised(settings):
+    model = get_chat_model(settings)
+    assert model.config.read_timeout == 300

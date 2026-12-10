@@ -37,6 +37,7 @@ REASONING_EFFORTS: tuple[str, ...] = ("low", "medium", "high", "xhigh", "max")
 
 DEFAULTS: dict[str, str] = {
     "BEDROCK_REASONING_EFFORT": "medium",
+    "BEDROCK_MAX_TOKENS": "32000",
     "CHROMA_PERSIST_DIR": "chroma",
     "CHECKPOINT_DB": "checkpoints/j2a.sqlite",
     "LOG_LEVEL": "INFO",
@@ -56,6 +57,7 @@ class Settings:
     bedrock_model_id: str | None
     bedrock_embedding_model_id: str | None
     bedrock_reasoning_effort: str
+    bedrock_max_tokens: int
     github_personal_access_token: str | None
     github_tools: tuple[str, ...]
     github_host: str | None
@@ -115,6 +117,14 @@ def load_settings(
             f"허용 값: {', '.join(REASONING_EFFORTS)}"
         )
 
+    raw_max = value("BEDROCK_MAX_TOKENS") or DEFAULTS["BEDROCK_MAX_TOKENS"]
+    try:
+        max_tokens = int(raw_max)
+    except ValueError:
+        max_tokens = 0
+    if max_tokens <= 0:
+        raise ConfigError(f"BEDROCK_MAX_TOKENS 값은 양의 정수여야 합니다: {raw_max}")
+
     tools = value("GITHUB_TOOLS")
     return Settings(
         aws_access_key_id=value("AWS_ACCESS_KEY_ID"),
@@ -124,6 +134,7 @@ def load_settings(
         bedrock_model_id=value("BEDROCK_MODEL_ID"),
         bedrock_embedding_model_id=value("BEDROCK_EMBEDDING_MODEL_ID"),
         bedrock_reasoning_effort=effort,
+        bedrock_max_tokens=max_tokens,
         github_personal_access_token=value("GITHUB_PERSONAL_ACCESS_TOKEN"),
         github_tools=tuple(t.strip() for t in tools.split(",") if t.strip()) if tools else (),
         github_host=value("GITHUB_HOST"),
