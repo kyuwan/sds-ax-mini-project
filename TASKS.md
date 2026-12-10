@@ -82,7 +82,7 @@ SERVICE.md 13절을 작업 단위로 나눈 목록입니다. 한 번에 하나�
 
 ## M4. 3단계: GitHub MCP·휴먼 인 더 루프·PR
 
-- [ ] **T31 tools/github_mcp.py**: `github-mcp-server`를 stdio + `--tools`(`GITHUB_TOOLS`)로 실행, `langchain-mcp-adapters` 연결, 이름 allowlist 필터
+- [x] **T31 tools/github_mcp.py**: `github-mcp-server`를 stdio + `--tools`(`GITHUB_TOOLS`)로 실행, `langchain-mcp-adapters` 연결, 이름 allowlist 필터
   - 확인: allowlist 밖 tool을 거르는 pytest, 실제 `tools/list`에서 8개 이름 확인
 - [ ] **T32 이름 규칙 함수**: `<name>` 정규화, 브랜치 `j2a/<name>-<요청ID 앞 8자>`, 파일 경로, PR 제목 기본값
   - 확인: 정규화·브랜치·제목 pytest 통과
