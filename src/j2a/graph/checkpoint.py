@@ -7,8 +7,8 @@
 - 역직렬화는 허용 목록으로 제한한다. langgraph 기본값은 DB에 적힌 타입이면 무엇이든 다시
   만들기 때문에 상태 모델(`graph/state.py`)만 명시한다. langchain 메시지 등 기본 안전 타입은
   langgraph가 따로 허용한다.
-- 변환(convert)과 질문(qa)은 저장하지 않는다. checkpointer는 PR 경로(`j2a pr`, UI PR 생성)에서만
-  붙인다.
+- 변환(convert)과 질문(qa)은 저장하지 않는다. checkpointer는 PR 경로(`j2a pr`, UI 변환 탭의
+  PR 만들기)에서만 붙인다.
 """
 
 import sqlite3

@@ -37,6 +37,7 @@
 ### 3.2 PR 생성
 
 - 사용자가 저장소(`owner/repo`)를 알려 줄 때만, 검증을 통과한 결과로만 실행합니다.
+- UI는 변환 탭에서 이어서 진행합니다. 검증을 통과한 변환 결과 아래에서 저장소를 넣고 PR을 시작하면, 다시 변환하지 않고 그 결과를 다시 검증한 뒤 승인 화면으로 갑니다. 사람이 화면에서 본 yml이 승인 화면에 그대로 나옵니다.
 - **PR을 만들기 전에 반드시 사람의 승인을 받습니다(휴먼 인 더 루프).** 승인 전에는 GitHub에 아무것도 쓰지 않습니다.
   - **승인 화면**: 저장소와 base 브랜치(`--base`, 기본값 `main`), 새 브랜치 이름과 파일 경로, yml 전체, 변환 보고서, PR 제목·본문 미리보기(마스킹 적용)
   - **승인**: PR을 생성합니다.
@@ -76,8 +77,7 @@
 
 | 탭 | 내용 |
 |---|---|
-| **변환** | Jenkinsfile 업로드/붙여넣기(SL 파일은 선택 업로드) → 원본과 yml을 좌우로 표시, yml 줄마다 출처(`파일:줄`) 표시 → TODO·미변환 항목·secret·검증 결과 표시 → yml과 보고서 다운로드 |
-| **PR 생성** | 저장소와 워크플로 이름 입력 후 변환 → 승인 화면(3.2절 항목, yml 편집기, 승인·수정·거부 버튼) → PR 링크 표시 |
+| **변환** | Jenkinsfile 업로드/붙여넣기(SL 파일은 선택 업로드) → 원본과 yml을 좌우로 표시, yml 줄마다 출처(`파일:줄`) 표시 → TODO·미변환 항목·secret·검증 결과 표시 → yml과 보고서 다운로드 → 검증을 통과하면 같은 탭에서 **PR 만들기**: 결정자 이름·저장소·base·워크플로 이름 입력 → 승인 화면(3.2절 항목, yml 편집기, 승인·수정·거부 버튼) → PR 링크 표시 |
 | **질문하기** | 채팅으로 질문하고, 답변 아래에 출처를 표시합니다. 범위 밖 질문에는 거부 메시지를 띄웁니다. |
 | **승인 대기** | 승인을 기다리는 요청 목록(요청 ID, 저장소, 요청 시각)에서 하나를 골라 이어서 진행합니다. |
 | **변환 기록** | `j2a convert`와 변환 탭의 결과(요청 ID, 시각, 입력 이름, 통과 여부, 시도 횟수, yml, 보고서)를 최신순 목록에서 골라 변환 탭과 같은 화면으로 다시 봅니다. |
@@ -89,7 +89,7 @@
   - 잠금 파일로 색인은 한 번에 하나만 실행하고, 색인 중에는 다른 탭의 변환·질문을 막습니다.
 - 승인 대기 상태는 checkpointer의 `thread_id`로 이어 가므로, 새로 고쳐도 유지됩니다.
 - 변환 기록은 마스킹한 뒤 `history/`(커밋하지 않음)에 요청마다 JSON 파일 하나로 저장하고, 최근 100개만 보관합니다. 오래된 기록부터 지웁니다.
-- 데모에서는 PR 생성 탭 안의 입력 칸에 넣은 이름을 승인 로그의 "결정한 사람"으로 기록하고, `localhost`에서만 실행합니다. 운영에서는 SSO로 바꿉니다(10절).
+- 데모에서는 변환 탭의 PR 만들기 영역에 있는 입력 칸에 넣은 이름을 승인 로그의 "결정한 사람"으로 기록하고, `localhost`에서만 실행합니다. 운영에서는 SSO로 바꿉니다(10절).
 
 ## 4. 아키텍처
 
@@ -162,6 +162,7 @@ START → [입력 마스킹] → [Guard] 주제·의도 판정
   ├─ 범위 밖 → 거부 메시지 → END
   ├─ pr인데 저장소 없음 → 저장소 되묻기 → END
   ├─ convert / pr → (Converter) ⇄ [Validator]  최대 3회
+  │     (UI 변환 탭의 PR 만들기는 변환 결과를 가져와 [Validator]부터 시작)
   │     ├─ 3회 실패 → 실패 보고서 → END (PR 불가)
   │     ├─ 통과 + convert → yml + 보고서 → END
   │     └─ 통과 + pr → [Human Review] ⏸ interrupt
@@ -320,5 +321,5 @@ yml의 각 값에는 아래 출처가 있어야 하며, 인용 검사기가 자�
 |---|---|---|
 | **1. 골격·보안·RAG·변환** | 설정, 마스킹, 로깅, chunker, `j2a index`와 해시 검사, Converter ⇄ Validator 경로(의도는 CLI 명령으로 정하고 Guard는 2단계에서), `j2a convert <Jenkinsfile> [--lib <디렉터리>] [-o out.yml]` | Sonnet 5.5에서 Converter 구조화 출력이 동작(`tool_choice` 제약 확인), `j2a index` → `j2a convert` 결과가 actionlint 통과, 인용이 가이드 실제 줄과 일치, `logs/`에 비밀값 없음(grep) |
 | **2. Guard·질의응답·UI** | Guard를 진입점으로 연결, QA Agent, `j2a ask "질문"`, UI 변환·질문하기·변환 기록 탭, UI 다시 색인 버튼 | 범위 밖 질문 거부, withCredentials 답변에 가이드 출처, UI와 CLI 결과 동일, 변환 탭 줄별 출처 표시, sec-001 입력 시 화면에 비밀값 없음 |
-| **3. GitHub MCP·HITL·PR** | MCP 연결과 allowlist 필터, Human Review와 SqliteSaver, `j2a pr <Jenkinsfile> --repo owner/repo [--base main] [--name ci]`, `j2a resume <request_id>`, UI PR 생성·승인 대기 탭 | 테스트 저장소에 PR 생성. mock MCP로 승인 전 쓰기 0회, 거부 시 GitHub 호출 없음, 수정 yml의 수정 검증 재통과, 승인 후 yml 변경 시 중단, 재시작 후 `j2a resume`과 UI 새로 고침 후 이어서 승인, allowlist 밖 tool 미등록 |
+| **3. GitHub MCP·HITL·PR** | MCP 연결과 allowlist 필터, Human Review와 SqliteSaver, `j2a pr <Jenkinsfile> --repo owner/repo [--base main] [--name ci]`, `j2a resume <request_id>`, UI 변환 탭의 PR 만들기·승인 대기 탭 | 테스트 저장소에 PR 생성. mock MCP로 승인 전 쓰기 0회, 거부 시 GitHub 호출 없음, 수정 yml의 수정 검증 재통과, 승인 후 yml 변경 시 중단, 재시작 후 `j2a resume`과 UI 새로 고침 후 이어서 승인, allowlist 밖 tool 미등록 |
 | **4. 평가** | `j2a eval` (8절), RAG recall@3 측정 (5.2절) | 유형별 통과율 리포트 출력 |
