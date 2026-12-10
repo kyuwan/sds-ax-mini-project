@@ -4,6 +4,7 @@
 정확히 인용할 수 있게 하기 위해서다. 쿼리(임베딩 API로 나감)와 결과(LLM으로 나감)는 모두 마스킹한다.
 """
 
+import threading
 from dataclasses import dataclass
 
 from langchain_chroma import Chroma
@@ -72,8 +73,13 @@ def _default_store() -> Chroma:
 
 
 def make_guide_search_tool(store: Chroma | None = None) -> BaseTool:
-    """`search_internal_guide` tool을 만든다. store가 없으면 처음 호출할 때 기본 색인을 연다."""
+    """`search_internal_guide` tool을 만든다. store가 없으면 처음 호출할 때 기본 색인을 연다.
+
+    에이전트는 tool을 여러 스레드에서 동시에 부를 수 있다. Chroma `PersistentClient`를 동시에
+    열면 실패하므로, 기본 색인은 락을 잡고 한 번만 연다.
+    """
     state: dict[str, Chroma] = {}
+    lock = threading.Lock()
     if store is not None:
         state["store"] = store
 
@@ -85,8 +91,9 @@ def make_guide_search_tool(store: Chroma | None = None) -> BaseTool:
         인용할 때는 근거 줄 하나를 `파일:줄` 형식으로 쓴다.
         예: data/guide/jenkins-to-actions.md:239
         """
-        if "store" not in state:
-            state["store"] = _default_store()
+        with lock:
+            if "store" not in state:
+                state["store"] = _default_store()
         return format_hits(search_guide(query, state["store"]))
 
     return search_internal_guide

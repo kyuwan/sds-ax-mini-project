@@ -1,0 +1,159 @@
+"""Converter 에이전트 테스트. 가짜 채팅 모델과 가짜 검색 tool을 쓴다(네트워크 없음)."""
+
+import json
+from pathlib import Path
+
+import pytest
+from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.tools import tool
+from pydantic import ValidationError
+
+from j2a.graph.agents import converter as converter_mod
+from j2a.graph.agents.converter import (
+    ConverterError,
+    build_converter,
+    build_request,
+    format_jenkinsfile,
+    run_converter,
+)
+from j2a.graph.state import ConvertResult
+from j2a.prompts import load_prompt
+
+ROOT = Path(__file__).parent.parent
+JENKINSFILE_MIN = (ROOT / "tests" / "fixtures" / "Jenkinsfile.min").read_text("utf-8")
+FAKE_TOKEN = "ghp_" + "a1B2c3D4" * 5
+GUIDE_HIT = "[1] data/guide/jenkins-to-actions.md:30-40 | 2. 사내 Runner 목록\n35: | linux | ..."
+
+RESULT = {
+    "workflow_yaml": "name: ci\non: push\njobs:\n  build:\n    runs-on: [self-hosted, linux]\n",
+    "citations": [
+        {
+            "yaml_path": "jobs.build.runs-on",
+            "value": "[self-hosted, linux]",
+            "source": "data/guide/jenkins-to-actions.md:35",
+        }
+    ],
+    "todos": [],
+    "unconverted": [],
+    "secrets_to_register": [],
+}
+
+
+class FakeAgentModel(GenericFakeChatModel):
+    """정해진 응답을 차례로 돌려주는 가짜 모델. 받은 메시지와 bind 인자를 기록한다."""
+
+    seen: list = []
+    bound: dict = {}
+
+    def bind_tools(self, tools, **kwargs):
+        self.bound.update({"tools": [t.name for t in tools], **kwargs})
+        return self
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+        self.seen.append(list(messages))
+        return super()._generate(messages, stop=stop, run_manager=run_manager, **kwargs)
+
+
+def make_model() -> FakeAgentModel:
+    responses = iter(
+        [
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {"name": "search_internal_guide", "args": {"query": "agent label"}, "id": "c1"}
+                ],
+            ),
+            AIMessage(content=json.dumps(RESULT, ensure_ascii=False)),
+        ]
+    )
+    return FakeAgentModel(messages=responses, seen=[], bound={})
+
+
+def make_search_tool(queries: list[str]):
+    @tool
+    def search_internal_guide(query: str) -> str:
+        """가짜 가이드 검색."""
+        queries.append(query)
+        return GUIDE_HIT
+
+    return search_internal_guide
+
+
+def test_agent_calls_guide_search_and_returns_convert_result():
+    queries: list[str] = []
+    model = make_model()
+    agent = build_converter(model=model, tools=[make_search_tool(queries)])
+
+    result = run_converter(JENKINSFILE_MIN, agent=agent)
+
+    assert isinstance(result, ConvertResult)
+    assert result.workflow_yaml.startswith("name: ci")
+    assert result.citations[0].source == "data/guide/jenkins-to-actions.md:35"
+    assert queries == ["agent label"]
+    # 두 번째 모델 호출에 검색 결과가 tool 메시지로 들어감
+    tool_msgs = [m for m in model.seen[1] if isinstance(m, ToolMessage)]
+    assert tool_msgs and GUIDE_HIT in tool_msgs[0].content
+
+
+def test_agent_uses_provider_strategy_and_converter_prompt():
+    model = make_model()
+    agent = build_converter(model=model, tools=[make_search_tool([])])
+    run_converter(JENKINSFILE_MIN, agent=agent)
+
+    assert model.bound["tools"] == ["search_internal_guide"]
+    assert model.bound["response_format"]["type"] == "json_schema"
+    system = [m for m in model.seen[0] if isinstance(m, SystemMessage)]
+    assert system[0].content == load_prompt("converter")
+
+
+def test_request_has_line_numbers_and_masked_secret():
+    jenkinsfile = JENKINSFILE_MIN.replace("make build", f"make build TOKEN={FAKE_TOKEN}")
+    model = make_model()
+    agent = build_converter(model=model, tools=[make_search_tool([])])
+    run_converter(jenkinsfile, agent=agent)
+
+    human = [m for m in model.seen[0] if isinstance(m, HumanMessage)][0].content
+    assert "1: pipeline {" in human
+    assert "Jenkinsfile:<줄>" in human
+    assert FAKE_TOKEN not in human
+    assert "***" in human
+
+
+def test_format_jenkinsfile_numbers_match_source():
+    lines = format_jenkinsfile(JENKINSFILE_MIN).splitlines()
+    src = JENKINSFILE_MIN.splitlines()
+    assert len(lines) == len(src)
+    for n, line in enumerate(lines, 1):
+        assert line == f"{n}: {src[n - 1]}"
+
+
+def test_default_tools_are_guide_search_only(monkeypatch):
+    captured = {}
+
+    def fake_create_agent(model, tools, **kwargs):
+        captured["tools"] = {t.name for t in tools}
+        return object()
+
+    monkeypatch.setattr(converter_mod, "create_agent", fake_create_agent)
+    build_converter(model=make_model())
+    assert captured["tools"] == {"search_internal_guide"}
+
+
+def test_missing_structured_response_raises():
+    class NoResultAgent:
+        def invoke(self, _):
+            return {"messages": []}
+
+    with pytest.raises(ConverterError):
+        run_converter(JENKINSFILE_MIN, agent=NoResultAgent())
+
+
+def test_convert_result_requires_fields():
+    with pytest.raises(ValidationError):
+        ConvertResult.model_validate({"workflow_yaml": "name: ci"})
+
+
+def test_build_request_wraps_numbered_jenkinsfile():
+    req = build_request("pipeline {}")
+    assert "```\n1: pipeline {}\n```" in req

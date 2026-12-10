@@ -1,0 +1,61 @@
+"""그래프 상태와 Converter 출력 스키마 (CLAUDE.md "구현 메모").
+
+`ConvertResult`는 Converter 에이전트의 구조화 출력(ProviderStrategy) 스키마이기도 하다.
+필드 설명은 모델이 스키마만 보고도 무엇을 채울지 알 수 있게 한국어로 적는다.
+"""
+
+from typing import Literal, TypedDict
+
+from pydantic import BaseModel, Field
+
+
+class Citation(BaseModel):
+    """yml 값 하나와 그 근거 줄."""
+
+    yaml_path: str = Field(description="yml 안의 위치. 예: jobs.build.steps[1].run")
+    value: str = Field(description="그 위치에 쓴 값")
+    source: str = Field(
+        description="근거 `파일:줄` 하나. 예: data/guide/jenkins-to-actions.md:239, Jenkinsfile:5"
+    )
+
+
+class UnconvertedItem(BaseModel):
+    """변환하지 못한 원본 항목."""
+
+    item: str = Field(description="변환하지 못한 Jenkinsfile 원본 내용")
+    reason: str = Field(description="변환하지 못한 이유")
+
+
+class ConvertResult(BaseModel):
+    """Jenkinsfile 변환 결과."""
+
+    workflow_yaml: str = Field(description="GitHub Actions 워크플로 yml 전체")
+    citations: list[Citation] = Field(description="yml 값마다 근거가 되는 `파일:줄` 인용")
+    todos: list[str] = Field(description="가이드에 매핑이 없어 `# TODO(j2a):` 주석으로 남긴 항목")
+    unconverted: list[UnconvertedItem] = Field(description="변환하지 못한 항목과 이유")
+    secrets_to_register: list[str] = Field(
+        description="저장소에 새로 등록해야 할 secret 이름. 값은 적지 않는다"
+    )
+
+
+class ReviewDecision(TypedDict):
+    """Human Review 결정 (3단계에서 사용)."""
+
+    decision: Literal["approve", "edit", "reject"]
+    approved_yaml_sha256: str | None
+    reviewer: str
+    decided_at: str
+
+
+class J2AState(TypedDict):
+    request_id: str  # = checkpointer thread_id
+    intent: Literal["convert", "pr", "qa", "refuse"]
+    user_input: str  # 마스킹을 거친 입력
+    jenkinsfile: str | None
+    repo: str | None  # pr일 때 "owner/repo"
+    result: ConvertResult | None
+    validation_errors: list[str]
+    attempts: int  # 최대 3
+    answer: str | None
+    review: ReviewDecision | None
+    pr_url: str | None
