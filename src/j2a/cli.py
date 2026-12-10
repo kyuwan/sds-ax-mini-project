@@ -6,7 +6,8 @@ from typing import Annotated
 import typer
 
 from j2a.config import ConfigError, load_settings
-from j2a.graph.builder import build_graph, run_conversion
+from j2a.graph.builder import build_graph, run_conversion, run_request
+from j2a.graph.nodes.guard import GuardError
 from j2a.graph.nodes.report import build_report
 from j2a.llm import get_embeddings
 from j2a.logging_setup import log_event, setup_logging
@@ -138,6 +139,41 @@ def convert(
     else:
         typer.echo(yml)
     typer.echo(report, err=True)
+
+
+@app.command()
+def ask(question: Annotated[str, typer.Argument(help="질문")]) -> None:
+    """GitHub, Jenkins, 전환에 관한 질문에 출처를 붙여 답합니다.
+
+    범위 밖 질문에는 거부 메시지로 답합니다. 거부와 안내도 정상 응답이라 종료 코드는 0입니다.
+    """
+    settings = load_settings()
+    setup_logging(settings)
+    log_event("cli.ask", question_chars=len(question))
+    if not question.strip():
+        typer.echo("질문을 입력하세요.", err=True)
+        raise typer.Exit(code=1)
+    try:
+        ensure_index_current(settings.chroma_persist_dir)
+    except IndexOutdated as exc:
+        log_event("index.outdated", error=str(exc))
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    try:
+        settings.require("bedrock")
+    except ConfigError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+
+    try:
+        state = run_request(question, graph=build_graph())
+    except GuideIndexMissing as exc:
+        typer.echo(f"{exc} 먼저 `j2a index`를 실행하세요.", err=True)
+        raise typer.Exit(code=1) from exc
+    except GuardError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(mask(state.get("answer") or "답변이 없습니다."))
 
 
 def report_path_for(output: Path) -> Path:

@@ -67,7 +67,7 @@ SERVICE.md 13절을 작업 단위로 나눈 목록입니다. 한 번에 하나�
   - 확인: 가짜 API가 받은 쿼리가 마스킹됐고 docs.github.com 밖 결과를 버리는 pytest
 - [x] **T26 QA 에이전트**: `prompts/qa.md`, 가이드 → GitHub 문서 순서, 가이드 우선, 출처(`파일:줄`+섹션 / URL)
   - 확인: 가짜 tool로 가이드 결과가 있으면 공식 문서를 부르지 않는 pytest
-- [ ] **T27 `j2a ask "질문"`**
+- [x] **T27 `j2a ask "질문"`**
   - 확인: `uv run j2a ask "withCredentials는 Actions에서 어떻게 써?"` 답변에 `jenkins-to-actions.md:` 출처, 범위 밖 질문은 거부 메시지
 - [ ] **T28 UI 변환 탭**: CLI와 같은 함수 호출, 원본·yml 좌우 표시, 줄별 출처, TODO·secret·검증 결과, 다운로드
   - 확인: `streamlit run ui/app.py`에서 `Jenkinsfile.min` 업로드 시 yml 줄마다 `파일:줄`이 보임
