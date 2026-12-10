@@ -41,7 +41,7 @@ def convert_reply(yml: str = YML) -> AIMessage:
 class PRRun:
     """PR 경로 하나를 실행하고 이어 가는 도우미."""
 
-    def __init__(self, monkeypatch, github=None, yml=YML, lint=None, publish=False):
+    def __init__(self, monkeypatch, github=None, yml=YML, lint=None, publish=True):
         self.github = github or FakeGitHub()
         self.lint = lint if lint is not None else (lambda text: [])
         monkeypatch.setattr(validator_mod, "validate_workflow", lambda text: self.lint(text))

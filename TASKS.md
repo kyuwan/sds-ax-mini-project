@@ -92,7 +92,7 @@ SERVICE.md 13절을 작업 단위로 나눈 목록입니다. 한 번에 하나�
   - 확인: mock MCP로 승인 전 읽기 tool만 호출, 브랜치 중복이면 실패하는 pytest
 - [x] **T35 수정 경로**: 수정 yml → Validator → Human Review(실패하면 오류를 붙여서), `attempts`는 늘리지 않음, 거부는 로컬 저장 후 종료
   - 확인: 수정·거부 경로 pytest (거부 시 GitHub 쓰기 0회)
-- [ ] **T36 PR Publisher 노드**: 승인 해시 비교 → 브랜치 → 커밋 → PR, merge 호출 없음
+- [x] **T36 PR Publisher 노드**: 승인 해시 비교 → 브랜치 → 커밋 → PR, merge 호출 없음
   - 확인: mock MCP로 쓰기 호출 순서 일치, 해시가 다르면 중단하는 pytest
 - [ ] **T37 `j2a pr`**: `--repo --base --name`, 승인 화면 출력, `[a]/[e]/[r]` 입력, `[e]`는 에디터
   - 확인: 본인 테스트 저장소에 실제 PR이 생김

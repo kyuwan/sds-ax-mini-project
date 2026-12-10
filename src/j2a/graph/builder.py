@@ -5,6 +5,7 @@ START → 입력 마스킹 → Guard(의도를 미리 정했으면 건너뜀) �
   ├─ pr + 저장소 없음 → 저장소 되묻기 → END
   ├─ pr(Guard 판정) + 저장소 있음 → 안내(`j2a pr`·UI PR 생성을 쓰라) → END
   ├─ pr(`j2a pr`·UI가 미리 정함) → Converter ⇄ Validator → review_prepare → human_review ⏸
+  │     승인 → pr_publisher → END / 수정 → review_validator → human_review / 거부 → END
   ├─ convert + Jenkinsfile 없음 → 안내(변환 명령을 쓰라) → END
   ├─ convert → Converter ⇄ Validator(최대 3회) → END / 실패 보고서 → END
   └─ qa → QA 에이전트(출처 검사) → END
@@ -26,6 +27,7 @@ from j2a.graph.nodes.human_review import (
     make_review_prepare_node,
     route_after_prepare,
 )
+from j2a.graph.nodes.pr_publisher import make_pr_publisher_node
 from j2a.graph.nodes.report import failure_report_node
 from j2a.graph.nodes.validator import MAX_ATTEMPTS, review_validator_node, validator_node
 from j2a.graph.state import Intent, J2AState
@@ -124,6 +126,7 @@ def build_graph(
     qa_node=None,
     checkpointer=None,
     github_review=None,
+    github_publish=None,
 ):
     """그래프를 컴파일한다.
 
@@ -131,6 +134,7 @@ def build_graph(
     - guard_model을 비우면 Guard가 처음 불릴 때 Bedrock 모델을 만든다.
     - qa_node를 비우면 QA 에이전트 노드를 쓴다. 에이전트는 처음 불릴 때 만든다.
     - github_review를 비우면 review_prepare가 처음 불릴 때 읽기 전용 GitHub MCP 클라이언트를 만든다.
+    - github_publish를 비우면 PR Publisher가 처음 불릴 때(승인 뒤) PR용 클라이언트를 만든다.
     - PR 경로는 `interrupt()`로 멈추므로 checkpointer가 있어야 한다.
     """
     agent = converter_agent if converter_agent is not None else build_converter()
@@ -148,6 +152,7 @@ def build_graph(
     graph.add_node("review_prepare", make_review_prepare_node(github_review))
     graph.add_node("human_review", human_review_node)
     graph.add_node("review_validator", review_validator_node)
+    graph.add_node("pr_publisher", make_pr_publisher_node(github_publish))
 
     graph.add_edge(START, "mask_input")
     graph.add_conditional_edges("mask_input", route_after_mask, {"guard": "guard", **routes})
@@ -174,6 +179,7 @@ def build_graph(
         route_after_edit,
         {"review_prepare": "review_prepare", "human_review": "human_review"},
     )
+    graph.add_edge("pr_publisher", END)
     return graph.compile(checkpointer=checkpointer)
 
 
