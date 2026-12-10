@@ -13,6 +13,8 @@ import typer
 from j2a.config import ConfigError, load_settings
 from j2a.graph.builder import (
     build_graph,
+    list_pending,
+    load_pending,
     resume_pr,
     review_view,
     run_conversion,
@@ -21,7 +23,12 @@ from j2a.graph.builder import (
 )
 from j2a.graph.checkpoint import open_checkpointer
 from j2a.graph.nodes.guard import GuardError, normalize_repo
-from j2a.graph.nodes.human_review import DEFAULT_BASE
+from j2a.graph.nodes.human_review import (
+    DEFAULT_BASE,
+    approve_decision,
+    edit_decision,
+    reject_decision,
+)
 from j2a.graph.nodes.report import build_report
 from j2a.history import save_conversion
 from j2a.llm import get_embeddings
@@ -257,36 +264,33 @@ def ask_decision(view: dict, reviewer: str) -> dict | None:
     if choice == "r":
         if not typer.confirm("PR을 만들지 않고 끝낼까요?", default=False):
             return None
-        return {"decision": "reject", "reviewer": reviewer}
+        return reject_decision(reviewer)
     if choice == "a":
-        decision = {"decision": "approve", "reviewer": reviewer, "yaml_sha256": view["yaml_sha256"]}
+        confirmed = False
         if view["overwrite"]:
             if not typer.confirm(f"{view['path']}의 기존 파일을 덮어씁니다. 계속할까요?"):
                 return None
-            decision["confirm_overwrite"] = True
-        return decision
+            confirmed = True
+        return approve_decision(view, reviewer, confirm_overwrite=confirmed)
 
     what = ""
     while what not in ("1", "2", "3", "4"):
         what = typer.prompt("고칠 것: [1]yml(에디터) [2]PR 제목 [3]PR 본문(에디터) [4]이름").strip()
-    edit: dict = {"decision": "edit", "reviewer": reviewer}
     if what == "1":
         text = edit_text(view["yaml"], ".yml")
         if text is None:
             typer.echo("yml을 바꾸지 않았습니다.")
             return None
-        edit["yaml"] = text
-    elif what == "2":
-        edit["title"] = typer.prompt("PR 제목", default=view["title"])
-    elif what == "3":
+        return edit_decision(reviewer, yaml=text)
+    if what == "2":
+        return edit_decision(reviewer, title=typer.prompt("PR 제목", default=view["title"]))
+    if what == "3":
         text = edit_text(view["body"], ".md")
         if text is None:
             typer.echo("본문을 바꾸지 않았습니다.")
             return None
-        edit["body"] = text
-    else:
-        edit["name"] = typer.prompt("워크플로 이름 (영문 소문자·숫자·-)")
-    return edit
+        return edit_decision(reviewer, body=text)
+    return edit_decision(reviewer, name=typer.prompt("워크플로 이름 (영문 소문자·숫자·-)"))
 
 
 def review_loop(graph, state: dict, reviewer: str) -> dict:
@@ -358,18 +362,7 @@ def pr(
         except SharedLibError as exc:
             typer.echo(str(exc), err=True)
             raise typer.Exit(code=1) from exc
-    try:
-        ensure_index_current(settings.chroma_persist_dir)
-    except IndexOutdated as exc:
-        log_event("index.outdated", error=str(exc))
-        typer.echo(str(exc), err=True)
-        raise typer.Exit(code=1) from exc
-    try:
-        settings.require("bedrock", "actionlint", "github")
-        check_tool_names(settings.github_tools)
-    except ConfigError as exc:
-        typer.echo(str(exc), err=True)
-        raise typer.Exit(code=1) from exc
+    check_pr_ready(settings)
     reviewer = (reviewer or getpass.getuser()).strip()
 
     with open_checkpointer(settings.checkpoint_db) as saver:
@@ -389,16 +382,41 @@ def pr(
             typer.echo(f"{exc} 먼저 `j2a index`를 실행하세요.", err=True)
             raise typer.Exit(code=1) from exc
         except (typer.Abort, KeyboardInterrupt) as exc:
-            request_id = state.get("request_id")
-            if request_id and review_view(state) is not None:
-                log_event("review.left_waiting")
-                typer.echo(
-                    f"\n승인 대기로 남겨 둡니다. `j2a resume {request_id}`로 이어 갈 수 있습니다.",
-                    err=True,
-                )
+            leave_waiting(state)
             raise typer.Exit(code=1) from exc
+    finish_pr(state, jenkinsfile.name, output)
 
-    save_conversion(state, jenkinsfile.name, "cli")
+
+def check_pr_ready(settings) -> None:
+    """`j2a pr`·`j2a resume` 공통 사전 검사: 색인 해시, 필수 설정, GitHub tool 목록."""
+    try:
+        ensure_index_current(settings.chroma_persist_dir)
+    except IndexOutdated as exc:
+        log_event("index.outdated", error=str(exc))
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    try:
+        settings.require("bedrock", "actionlint", "github")
+        check_tool_names(settings.github_tools)
+    except ConfigError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+
+
+def leave_waiting(state: dict) -> None:
+    """승인 화면에서 끝냈을 때 이어 가는 방법을 알린다."""
+    request_id = state.get("request_id")
+    if request_id and review_view(state) is not None:
+        log_event("review.left_waiting")
+        typer.echo(
+            f"\n승인 대기로 남겨 둡니다. `j2a resume {request_id}`로 이어 갈 수 있습니다.",
+            err=True,
+        )
+
+
+def finish_pr(state: dict, source_name: str, output: Path | None) -> None:
+    """PR 요청을 마무리한다: 기록 저장, `-o` 저장, 결과 출력과 종료 코드."""
+    save_conversion(state, source_name, "cli")
     if output is not None and state.get("result") is not None:
         save_outputs(state, output)
     status = state.get("pr_status")
@@ -410,3 +428,59 @@ def pr(
     else:
         typer.echo(build_report(state), err=True)
     raise typer.Exit(code=1)
+
+
+def show_pending(pending) -> None:
+    """승인 대기 목록을 출력한다 (요청 ID, 저장소, 요청 시각, 브랜치)."""
+    if not pending:
+        typer.echo("승인 대기 요청이 없습니다.")
+        return
+    typer.echo(f"승인 대기 {len(pending)}건 (최신순)")
+    for p in pending:
+        when = p.requested_at[:19].replace("T", " ")
+        typer.echo(f"  {p.request_id}  {p.repo}  {when} UTC  {p.branch or ''}")
+    typer.echo("이어 가려면: j2a resume <요청 ID>")
+
+
+@app.command()
+def resume(
+    request_id: Annotated[
+        str | None, typer.Argument(help="이어 갈 요청 ID. 비우면 승인 대기 목록을 보여 줍니다.")
+    ] = None,
+    reviewer: Annotated[
+        str | None, typer.Option("--reviewer", help="결정자 이름 (기본: OS 사용자 이름)")
+    ] = None,
+    output: Annotated[
+        Path | None,
+        typer.Option("-o", "--output", help="yml 저장 경로. 보고서는 옆에 <이름>.report.md로"),
+    ] = None,
+) -> None:
+    """승인 대기 중인 PR 요청을 이어 갑니다. 요청 ID를 비우면 대기 목록을 보여 줍니다.
+
+    승인 화면에서 a(승인), e(수정), r(거부)를 고릅니다. 종료 코드는 `j2a pr`과 같습니다.
+    """
+    settings = load_settings()
+    setup_logging(settings)
+    log_event("cli.resume", request_id=request_id)
+    check_pr_ready(settings)
+    reviewer = (reviewer or getpass.getuser()).strip()
+
+    with open_checkpointer(settings.checkpoint_db) as saver:
+        graph = build_graph(checkpointer=saver)
+        if request_id is None:
+            show_pending(list_pending(graph))
+            return
+        state = load_pending(request_id.strip(), graph)
+        if state is None:
+            typer.echo(
+                f"승인 대기 중인 요청이 아닙니다: {mask(request_id)}. "
+                "`j2a resume`으로 대기 목록을 확인하세요.",
+                err=True,
+            )
+            raise typer.Exit(code=1)
+        try:
+            state = review_loop(graph, state, reviewer)
+        except (typer.Abort, KeyboardInterrupt) as exc:
+            leave_waiting(state)
+            raise typer.Exit(code=1) from exc
+    finish_pr(state, f"resume {request_id.strip()[:8]}", output)

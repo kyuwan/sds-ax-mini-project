@@ -94,6 +94,7 @@ def build_review_view(state: J2AState) -> dict[str, Any]:
         "base": target.get("base"),
         "branch": target.get("branch"),
         "path": target.get("path"),
+        "name": target.get("name"),
         "overwrite": target.get("existing_sha") is not None,
         "yaml": yml,
         "yaml_sha256": yaml_sha256(yml),
@@ -103,7 +104,41 @@ def build_review_view(state: J2AState) -> dict[str, Any]:
         "edit_errors": [mask(e) for e in state.get("edit_errors") or []],
         "edited_paths": list(state.get("edited_paths") or []),
         "notice": mask(state["review_notice"]) if state.get("review_notice") else None,
+        "citations": _view_citations(state),
     }
+
+
+def _view_citations(state: J2AState) -> list[dict[str, str]]:
+    """UI yml 표의 줄별 근거용 인용 (마스킹)."""
+    result = state.get("result")
+    if result is None:
+        return []
+    return [
+        {"yaml_path": mask(c.yaml_path), "value": mask(c.value), "source": mask(c.source)}
+        for c in result.citations
+    ]
+
+
+# --- 결정 만들기 (CLI `j2a pr`·`j2a resume`과 UI가 함께 쓴다) -------------------
+# 만든 결정은 Human Review 노드가 코드로 다시 검사한다(apply_decision).
+
+
+def approve_decision(view: dict[str, Any], reviewer: str, confirm_overwrite: bool = False) -> dict:
+    """화면에서 본 yml 해시에 묶인 승인. 기존 파일이 있으면 덮어쓰기 확인을 함께 넣는다."""
+    decision = {"decision": "approve", "reviewer": reviewer, "yaml_sha256": view["yaml_sha256"]}
+    if view["overwrite"] and confirm_overwrite:
+        decision["confirm_overwrite"] = True
+    return decision
+
+
+def edit_decision(reviewer: str, **fields: str) -> dict:
+    """수정 결정. fields: yaml, title, body, name 중 고친 것."""
+    allowed = {k: v for k, v in fields.items() if k in ("yaml", "title", "body", "name")}
+    return {"decision": "edit", "reviewer": reviewer, **allowed}
+
+
+def reject_decision(reviewer: str) -> dict:
+    return {"decision": "reject", "reviewer": reviewer}
 
 
 # --- review_prepare: GitHub 읽기 ---------------------------------------------------
