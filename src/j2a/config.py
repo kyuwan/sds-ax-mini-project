@@ -21,7 +21,6 @@ REQUIRED_GROUPS: dict[str, tuple[str, ...]] = {
         "BEDROCK_EMBEDDING_MODEL_ID",
     ),
     "actionlint": ("ACTIONLINT_PATH",),
-    "tavily": ("TAVILY_API_KEY",),
     "github": ("GITHUB_PERSONAL_ACCESS_TOKEN", "GITHUB_TOOLS", "GITHUB_MCP_SERVER_PATH"),
 }
 
@@ -30,7 +29,6 @@ SECRET_KEYS: tuple[str, ...] = (
     "AWS_ACCESS_KEY_ID",
     "AWS_SECRET_ACCESS_KEY",
     "AWS_SESSION_TOKEN",
-    "TAVILY_API_KEY",
     "GITHUB_PERSONAL_ACCESS_TOKEN",
 )
 
@@ -58,7 +56,6 @@ class Settings:
     bedrock_model_id: str | None
     bedrock_embedding_model_id: str | None
     bedrock_reasoning_effort: str
-    tavily_api_key: str | None
     github_personal_access_token: str | None
     github_tools: tuple[str, ...]
     github_host: str | None
@@ -127,7 +124,6 @@ def load_settings(
         bedrock_model_id=value("BEDROCK_MODEL_ID"),
         bedrock_embedding_model_id=value("BEDROCK_EMBEDDING_MODEL_ID"),
         bedrock_reasoning_effort=effort,
-        tavily_api_key=value("TAVILY_API_KEY"),
         github_personal_access_token=value("GITHUB_PERSONAL_ACCESS_TOKEN"),
         github_tools=tuple(t.strip() for t in tools.split(",") if t.strip()) if tools else (),
         github_host=value("GITHUB_HOST"),

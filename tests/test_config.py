@@ -14,7 +14,6 @@ FULL_ENV = {
     "AWS_DEFAULT_REGION": "test-region",
     "BEDROCK_MODEL_ID": "test-model",
     "BEDROCK_EMBEDDING_MODEL_ID": "test-embedding",
-    "TAVILY_API_KEY": "test-tavily",
     "GITHUB_PERSONAL_ACCESS_TOKEN": "test-github-token",
     "GITHUB_TOOLS": TOOLS,
     "GITHUB_MCP_SERVER_PATH": "bin/github-mcp-server",
@@ -57,7 +56,7 @@ def test_reports_all_missing_keys_at_once(tmp_path):
 
 
 def test_other_groups_not_required(tmp_path):
-    values = {k: v for k, v in FULL_ENV.items() if k not in ("TAVILY_API_KEY", "GITHUB_TOOLS")}
+    values = {k: v for k, v in FULL_ENV.items() if k not in ("GITHUB_TOOLS",)}
     settings = load_settings(write_env(tmp_path, values), environ={})
     settings.require("bedrock", "actionlint")
 
@@ -107,7 +106,6 @@ def test_secret_values_only_secrets(tmp_path):
         "test-access-key",
         "test-secret-key",
         "test-session",
-        "test-tavily",
         "test-github-token",
     }
     for not_secret in ("test-model", "test-region", "bin/actionlint"):

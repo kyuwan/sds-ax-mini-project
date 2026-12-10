@@ -1,8 +1,14 @@
-"""변환 경로 그래프 조립 (SERVICE.md 4.4절).
+"""그래프 조립 (SERVICE.md 4.4절).
 
-START → 입력 마스킹 → Converter ⇄ Validator(최대 3회) → END
-3회 모두 실패하면 실패 보고서 → END.
-1단계에서는 Guard 없이 CLI가 의도(convert)를 정한다(SERVICE.md 13절).
+START → 입력 마스킹 → Guard(의도를 미리 정했으면 건너뜀) → 의도별 라우팅
+  ├─ refuse → 거부 메시지 → END
+  ├─ pr + 저장소 없음 → 저장소 되묻기 → END
+  ├─ pr + 저장소 있음 → 안내(PR 생성은 3단계) → END
+  ├─ convert + Jenkinsfile 없음 → 안내(변환 명령을 쓰라) → END
+  ├─ convert → Converter ⇄ Validator(최대 3회) → END / 실패 보고서 → END
+  └─ qa → QA 노드 → END (T26에서 QA 에이전트로 바꾼다)
+
+`j2a convert`처럼 의도가 정해진 요청은 Guard LLM을 부르지 않는다. 라우팅은 모두 코드로 한다.
 """
 
 import uuid
@@ -11,9 +17,10 @@ from typing import Literal
 from langgraph.graph import END, START, StateGraph
 
 from j2a.graph.agents.converter import build_converter, make_converter_node
+from j2a.graph.nodes.guard import make_guard_node, refuse_node
 from j2a.graph.nodes.report import failure_report_node
 from j2a.graph.nodes.validator import MAX_ATTEMPTS, validator_node
-from j2a.graph.state import J2AState
+from j2a.graph.state import Intent, J2AState
 from j2a.logging_setup import bind_request_id, log_event
 from j2a.masking import MASK, mask
 
@@ -38,6 +45,52 @@ def mask_input_node(state: J2AState) -> dict:
     return update
 
 
+ASK_REPO_MESSAGE = "어느 저장소에 PR을 만들까요? `owner/repo` 형식으로 저장소를 함께 알려 주세요."
+PR_NOT_READY_MESSAGE = (
+    "PR 생성은 아직 지원하지 않습니다(SERVICE.md 13절 3단계). "
+    "지금은 `j2a convert`나 UI 변환 탭으로 yml을 만들 수 있습니다."
+)
+NEED_JENKINSFILE_MESSAGE = (
+    "변환할 Jenkinsfile이 없습니다. `j2a convert <Jenkinsfile>`이나 UI 변환 탭을 쓰세요."
+)
+QA_NOT_READY_MESSAGE = "질의응답은 아직 준비 중입니다."
+
+Route = Literal["guard", "refuse", "ask_repo", "notice", "converter", "qa"]
+
+
+def route_after_mask(state: J2AState) -> Route:
+    """의도가 미리 정해져 있으면 Guard를 건너뛴다."""
+    return route_by_intent(state) if state.get("intent") else "guard"
+
+
+def route_by_intent(state: J2AState) -> Route:
+    """의도와 입력으로 다음 노드를 고른다 (판정은 코드로)."""
+    intent = state.get("intent")
+    if intent == "refuse":
+        return "refuse"
+    if intent == "pr":
+        return "notice" if state.get("repo") else "ask_repo"
+    if intent == "convert":
+        return "converter" if state.get("jenkinsfile") else "notice"
+    return "qa"
+
+
+def ask_repo_node(state: J2AState) -> dict:
+    """저장소가 없는 PR 요청에 저장소를 되묻는다."""
+    return {"answer": ASK_REPO_MESSAGE}
+
+
+def notice_node(state: J2AState) -> dict:
+    """지금 단계에서 처리할 수 없는 요청에 안내 메시지로 답한다."""
+    message = PR_NOT_READY_MESSAGE if state.get("intent") == "pr" else NEED_JENKINSFILE_MESSAGE
+    return {"answer": message}
+
+
+def qa_placeholder_node(state: J2AState) -> dict:
+    """QA 자리 노드. T26에서 QA 에이전트로 바꾼다."""
+    return {"answer": QA_NOT_READY_MESSAGE}
+
+
 def route_after_validation(state: J2AState) -> Literal["converter", "failure_report", "__end__"]:
     """검증 결과로 다음 노드를 고른다 (판정은 코드로)."""
     if not state.get("validation_errors"):
@@ -47,17 +100,31 @@ def route_after_validation(state: J2AState) -> Literal["converter", "failure_rep
     return "failure_report"
 
 
-def build_graph(converter_agent=None, checkpointer=None):
-    """변환 경로 그래프를 컴파일한다. converter_agent를 비우면 Bedrock Converter를 쓴다."""
+def build_graph(converter_agent=None, guard_model=None, qa_node=None, checkpointer=None):
+    """그래프를 컴파일한다.
+
+    - converter_agent를 비우면 Bedrock Converter를 쓴다.
+    - guard_model을 비우면 Guard가 처음 불릴 때 Bedrock 모델을 만든다.
+    - qa_node를 비우면 자리 노드를 쓴다.
+    """
     agent = converter_agent if converter_agent is not None else build_converter()
+    routes = {name: name for name in ("refuse", "ask_repo", "notice", "converter", "qa")}
     graph = StateGraph(J2AState)
     graph.add_node("mask_input", mask_input_node)
+    graph.add_node("guard", make_guard_node(guard_model))
+    graph.add_node("refuse", refuse_node)
+    graph.add_node("ask_repo", ask_repo_node)
+    graph.add_node("notice", notice_node)
+    graph.add_node("qa", qa_node or qa_placeholder_node)
     graph.add_node("converter", make_converter_node(agent))
     graph.add_node("validator", validator_node)
     graph.add_node("failure_report", failure_report_node)
 
     graph.add_edge(START, "mask_input")
-    graph.add_edge("mask_input", "converter")
+    graph.add_conditional_edges("mask_input", route_after_mask, {"guard": "guard", **routes})
+    graph.add_conditional_edges("guard", route_by_intent, routes)
+    for name in ("refuse", "ask_repo", "notice", "qa"):
+        graph.add_edge(name, END)
     graph.add_edge("converter", "validator")
     graph.add_conditional_edges(
         "validator",
@@ -68,25 +135,22 @@ def build_graph(converter_agent=None, checkpointer=None):
     return graph.compile(checkpointer=checkpointer)
 
 
-def run_conversion(
-    jenkinsfile: str,
-    graph=None,
-    request_id: str | None = None,
+def initial_state(
+    request_id: str,
+    intent: Intent | None,
+    user_input: str = "",
+    jenkinsfile: str | None = None,
     shared_lib: dict[str, str] | None = None,
 ) -> J2AState:
-    """Jenkinsfile 하나를 변환 경로 그래프로 실행해 최종 상태를 돌려준다. CLI와 UI가 함께 쓴다.
-
-    `shared_lib`은 `load_shared_lib`로 읽은 SL 파일(경로 → 텍스트)이다.
-    """
-    graph = graph if graph is not None else build_graph()
-    request_id = request_id or str(uuid.uuid4())
-    state: J2AState = {
+    """그래프 시작 상태. 마스킹은 진입 노드가 한다."""
+    return {
         "request_id": request_id,
-        "intent": "convert",
-        "user_input": "",
+        "intent": intent,
+        "user_input": user_input,
         "jenkinsfile": jenkinsfile,
         "shared_lib": shared_lib or None,
         "repo": None,
+        "guard": None,
         "result": None,
         "converter_messages": [],
         "validation_errors": [],
@@ -95,18 +159,66 @@ def run_conversion(
         "review": None,
         "pr_url": None,
     }
-    with bind_request_id(request_id):
+
+
+def _status(final: J2AState) -> str:
+    if final.get("intent") != "convert" or not final.get("jenkinsfile"):
+        return "answered"
+    passed = not final.get("validation_errors") and final.get("result") is not None
+    return "passed" if passed else "failed"
+
+
+def _invoke(graph, state: J2AState) -> J2AState:
+    jenkinsfile = state.get("jenkinsfile") or ""
+    with bind_request_id(state["request_id"]):
         log_event(
             "request.start",
-            intent="convert",
+            intent=state.get("intent") or "guard",
             jenkinsfile_lines=len(jenkinsfile.splitlines()),
-            shared_lib_files=len(shared_lib or {}),
+            shared_lib_files=len(state.get("shared_lib") or {}),
         )
         final = graph.invoke(state)
-        passed = not final.get("validation_errors") and final.get("result") is not None
         log_event(
             "request.end",
-            status="passed" if passed else "failed",
+            intent=final.get("intent"),
+            status=_status(final),
             attempts=final.get("attempts", 0),
         )
     return final
+
+
+def run_conversion(
+    jenkinsfile: str,
+    graph=None,
+    request_id: str | None = None,
+    shared_lib: dict[str, str] | None = None,
+) -> J2AState:
+    """Jenkinsfile 하나를 변환해 최종 상태를 돌려준다. CLI와 UI가 함께 쓴다.
+
+    의도를 `convert`로 정해 넘기므로 Guard LLM을 부르지 않는다.
+    `shared_lib`은 `load_shared_lib`로 읽은 SL 파일(경로 → 텍스트)이다.
+    """
+    graph = graph if graph is not None else build_graph()
+    state = initial_state(
+        request_id or str(uuid.uuid4()), "convert", jenkinsfile=jenkinsfile, shared_lib=shared_lib
+    )
+    return _invoke(graph, state)
+
+
+def run_request(
+    user_input: str,
+    jenkinsfile: str | None = None,
+    shared_lib: dict[str, str] | None = None,
+    graph=None,
+    request_id: str | None = None,
+) -> J2AState:
+    """자유 입력 요청 하나를 Guard부터 실행해 최종 상태를 돌려준다. `j2a ask`와 UI가 쓴다."""
+    graph = graph if graph is not None else build_graph()
+    state = initial_state(
+        request_id or str(uuid.uuid4()),
+        None,
+        user_input=user_input,
+        jenkinsfile=jenkinsfile,
+        shared_lib=shared_lib,
+    )
+    return _invoke(graph, state)
