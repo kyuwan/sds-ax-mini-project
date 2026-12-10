@@ -14,6 +14,7 @@ from j2a.logging_setup import log_event, setup_logging
 from j2a.masking import mask
 from j2a.rag.allowlist import AllowlistError
 from j2a.rag.index import run_index
+from j2a.rag.lock import IndexBusy
 from j2a.rag.manifest import IndexOutdated, ensure_index_current
 from j2a.shared_lib import SharedLibError, load_shared_lib
 from j2a.tools.guide_search import GuideIndexMissing
@@ -36,6 +37,9 @@ def index() -> None:
     except AllowlistError as exc:
         log_event("index.failed", error=str(exc))
         typer.echo(mask(f"Action 표 오류로 색인하지 않았습니다: {exc}"), err=True)
+        raise typer.Exit(code=1) from exc
+    except IndexBusy as exc:
+        typer.echo(str(exc), err=True)
         raise typer.Exit(code=1) from exc
     log_event(
         "index.built",

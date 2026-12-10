@@ -275,3 +275,70 @@ def test_ask_guard_failure_shows_error(ask_env):
 
     assert not at.exception
     assert at.error
+
+
+# --- 다시 색인 버튼 (T29a) ----------------------------------------------------
+
+
+@pytest.fixture
+def indexed(workspace, monkeypatch):
+    """임시 작업 폴더를 가짜 임베딩으로 색인해 둔다. UI의 [다시 색인]도 같은 임베딩을 쓴다."""
+    from langchain_core.embeddings import DeterministicFakeEmbedding
+
+    import j2a.llm as llm_mod
+    from j2a.rag.index import run_index
+
+    embeddings = DeterministicFakeEmbedding(size=8)
+    monkeypatch.setattr(llm_mod, "get_embeddings", lambda settings: embeddings)
+    run_index(embeddings, str(workspace / "chroma"))
+    return workspace
+
+
+def edit_guide(workspace, old: str, new: str) -> None:
+    guide = workspace / GUIDE
+    text = guide.read_text(encoding="utf-8")
+    assert old in text
+    guide.write_text(text.replace(old, new, 1), encoding="utf-8")
+
+
+def test_tabs_open_when_index_current(indexed):
+    at = start()
+    assert not at.exception
+    assert [t.label for t in at.tabs] == ["변환", "질문하기"]
+
+
+def test_changed_guide_blocks_tabs_and_reindex_reopens(indexed):
+    edit_guide(indexed, "| `actions/setup-go@v5` |", "| `actions/setup-go@v6` |")
+    at = start()
+
+    assert "가이드가 변경되었습니다" in at.warning[0].value
+    assert not at.tabs  # 모든 탭을 막음
+    at = at.button(key="reindex_button").click().run()
+
+    assert not at.exception
+    assert [t.label for t in at.tabs] == ["변환", "질문하기"]
+    report = at.success[0].value
+    assert "chunk 16개" in report and "Action 18개" in report
+    assert "추가 `actions/setup-go@v6`" in report and "삭제 `actions/setup-go@v5`" in report
+    assert any("직접 커밋" in i.value for i in at.info)
+
+
+def test_broken_table_keeps_allowlist_and_shows_location(indexed):
+    allowlist = indexed / "data" / "actions_allowlist.yaml"
+    before = allowlist.read_bytes()
+    edit_guide(indexed, "| `actions/setup-go@v5` |", "| `actions/setup-go` |")
+    at = start().button(key="reindex_button").click().run()
+
+    assert not at.exception
+    assert f"{GUIDE}:" in at.error[0].value  # 오류 위치
+    assert allowlist.read_bytes() == before  # 기존 allowlist 유지
+    assert not at.tabs
+
+
+def test_running_index_blocks_tabs(indexed):
+    from j2a.rag.lock import index_lock
+
+    with index_lock(indexed / "chroma"):
+        at = start()
+    assert "색인하는 중" in at.info[0].value
+    assert not at.tabs

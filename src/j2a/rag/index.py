@@ -15,6 +15,7 @@ from langchain_core.embeddings import Embeddings
 from j2a.masking import mask
 from j2a.rag.allowlist import ALLOWLIST_PATH, build_allowlist, dump_allowlist, load_allowlist
 from j2a.rag.chunker import Chunk, chunk_file
+from j2a.rag.lock import index_lock
 from j2a.rag.manifest import remove_manifest, write_manifest
 
 COLLECTION_NAME = "guide"
@@ -89,16 +90,18 @@ def run_index(
     3. Chroma를 다시 색인한다.
     4. allowlist yaml을 쓴다.
     5. 매니페스트를 마지막에 쓴다. 매니페스트가 있으면 색인이 끝까지 성공했다는 뜻이다.
+    전체를 잠금 파일로 감싸 색인이 한 번에 하나만 돈다. 이미 돌고 있으면 IndexBusy.
     """
-    remove_manifest(persist_dir)
-    allowlist = build_allowlist(guide_dir, root)
-    chunks = load_chunks(guide_dir, root)
-    count = build_index(chunks, embeddings, persist_dir)
+    with index_lock(persist_dir):
+        remove_manifest(persist_dir)
+        allowlist = build_allowlist(guide_dir, root)
+        chunks = load_chunks(guide_dir, root)
+        count = build_index(chunks, embeddings, persist_dir)
 
-    before = _previous_uses(allowlist_path)
-    uses = [a["uses"] for a in allowlist["actions"]]
-    dump_allowlist(allowlist, allowlist_path)
-    write_manifest(persist_dir, allowlist["guide_sha256"], allowlist_path, count)
+        before = _previous_uses(allowlist_path)
+        uses = [a["uses"] for a in allowlist["actions"]]
+        dump_allowlist(allowlist, allowlist_path)
+        write_manifest(persist_dir, allowlist["guide_sha256"], allowlist_path, count)
     return IndexReport(
         files=len({c.source for c in chunks}),
         chunks=count,

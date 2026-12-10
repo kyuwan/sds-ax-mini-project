@@ -13,8 +13,12 @@ from j2a.graph.agents.qa import NO_SOURCES, group_sources
 from j2a.graph.builder import build_graph, run_conversion, run_request
 from j2a.graph.nodes.guard import GuardError
 from j2a.graph.nodes.report import build_report
+from j2a.llm import get_embeddings
 from j2a.logging_setup import log_event, setup_logging
 from j2a.masking import mask
+from j2a.rag.allowlist import AllowlistError
+from j2a.rag.index import run_index
+from j2a.rag.lock import IndexBusy, index_running
 from j2a.rag.manifest import IndexOutdated, ensure_index_current
 from j2a.shared_lib import SharedLibError, load_shared_lib_zip
 from j2a.tools.guide_search import GuideIndexMissing
@@ -39,7 +43,9 @@ class StopRequest(Exception):
 
 
 def prepare(settings, *groups: str) -> None:
-    """CLI 명령과 같은 사전 검사: 색인 해시 확인과 필수 설정."""
+    """CLI 명령과 같은 사전 검사: 색인 해시 확인과 필수 설정. 색인 중이면 멈춘다."""
+    if index_running(settings.chroma_persist_dir):
+        raise StopRequest("가이드를 색인하는 중입니다. 끝난 뒤 다시 시도하세요.")
     try:
         ensure_index_current(settings.chroma_persist_dir)
     except IndexOutdated as exc:
@@ -228,6 +234,75 @@ def ask_tab(settings) -> None:
             show_message(message)
 
 
+# --- 다시 색인 (T29a) ---------------------------------------------------------
+
+
+def reindex(settings) -> None:
+    """`j2a index`와 같은 `run_index()`를 부른다. 결과는 다음 화면에 보이도록 세션에 둔다."""
+    log_event("ui.reindex")
+    try:
+        with st.spinner("가이드를 색인하는 중입니다…"):
+            report = run_index(get_embeddings(settings), settings.chroma_persist_dir)
+    except AllowlistError as exc:
+        log_event("index.failed", error=str(exc))
+        st.error(
+            mask(f"Action 표 오류로 색인하지 않았습니다. 기존 allowlist는 그대로입니다.\n\n{exc}")
+        )
+        return
+    except (IndexBusy, ConfigError) as exc:
+        st.error(mask(str(exc)))
+        return
+    log_event(
+        "index.built",
+        files=report.files,
+        chunks=report.chunks,
+        actions=report.actions,
+        added_uses=report.added_uses,
+        removed_uses=report.removed_uses,
+    )
+    st.session_state["index_report"] = report
+    st.rerun()
+
+
+def show_index_report(report) -> None:
+    lines = [
+        f"가이드 {report.files}개 파일, chunk {report.chunks}개, "
+        f"Action {report.actions}개를 색인했습니다.",
+        "",
+        f"allowlist 변경: 추가 {len(report.added_uses)}개, 삭제 {len(report.removed_uses)}개",
+    ]
+    lines += [f"- 추가 `{u}`" for u in report.added_uses]
+    lines += [f"- 삭제 `{u}`" for u in report.removed_uses]
+    st.success(mask("\n".join(lines)))
+    st.info(
+        "가이드 md와 `data/actions_allowlist.yaml`은 자동으로 커밋되지 않습니다. "
+        "확인한 뒤 직접 커밋하세요."
+    )
+
+
+def index_gate(settings) -> bool:
+    """색인이 최신이면 True. 색인 중이거나 해시가 다르면 탭 대신 안내(와 버튼)를 띄운다."""
+    persist_dir = settings.chroma_persist_dir
+    if index_running(persist_dir):
+        st.info("가이드를 색인하는 중입니다. 끝나면 새로 고침하세요. 그동안 변환·질문은 막습니다.")
+        st.button("새로 고침", key="refresh_button")
+        return False
+    try:
+        ensure_index_current(persist_dir)
+    except IndexOutdated as exc:
+        log_event("index.outdated", error=str(exc))
+        st.warning(mask(str(exc)))
+        st.markdown(
+            "가이드가 바뀌면 인용 검사가 틀어지므로, 다시 색인할 때까지 모든 탭을 막습니다."
+        )
+        if st.button("다시 색인", type="primary", key="reindex_button"):
+            reindex(settings)
+        return False
+    if report := st.session_state.pop("index_report", None):
+        show_index_report(report)
+    return True
+
+
 # --- 화면 조립 ---------------------------------------------------------------
 
 
@@ -236,6 +311,8 @@ def main() -> None:
     settings = load_settings()
     setup_logging(settings)
     st.title("Jenkins → GitHub Actions 전환")
+    if not index_gate(settings):
+        st.stop()
     tab_convert, tab_ask = st.tabs(["변환", "질문하기"])
     with tab_convert:
         convert_tab(settings)
