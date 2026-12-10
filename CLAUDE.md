@@ -60,6 +60,7 @@ src/j2a/
   shared_lib.py      # --lib 디렉터리(UI는 zip)에서 vars/·src/ .groovy 읽기
   yaml_lines.py      # yml 경로 → 줄 번호 (UI 줄별 출처 표시)
   history.py         # 변환 기록 저장·목록 (history/, 마스킹, 최근 100개)
+  naming.py          # PR 이름 규칙: <name> 정규화, 브랜치, 워크플로 경로, PR 제목 기본값
   rag/               # chunker.py(H2 분할), index.py(색인), manifest.py(해시 검사), lock.py(색인 잠금), allowlist.py(Action 표 → yaml)
   tools/             # guide_search, allowlist_lookup, docs_search, actionlint, github_mcp
   graph/
