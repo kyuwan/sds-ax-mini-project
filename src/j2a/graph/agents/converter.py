@@ -49,18 +49,31 @@ def build_converter(model: BaseChatModel | None = None, tools: list[BaseTool] | 
 
 
 def format_jenkinsfile(text: str) -> str:
-    """마스킹한 Jenkinsfile의 각 줄 앞에 `N: ` 번호를 붙인다."""
+    """마스킹한 텍스트(Jenkinsfile, SL 파일)의 각 줄 앞에 `N: ` 번호를 붙인다."""
     lines = mask(text).splitlines()
     return "\n".join(f"{n}: {line}" for n, line in enumerate(lines, 1))
 
 
-def build_request(jenkinsfile: str) -> str:
-    """Converter에 보낼 첫 사용자 메시지를 만든다."""
-    return (
+NO_SHARED_LIB = "Shared Library 소스는 주어지지 않았다."
+
+
+def build_request(jenkinsfile: str, shared_lib: dict[str, str] | None = None) -> str:
+    """Converter에 보낼 첫 사용자 메시지를 만든다. SL 파일이 있으면 파일마다 덧붙인다."""
+    parts = [
         f"다음 Jenkinsfile을 GitHub Actions 워크플로로 변환해라. "
         f"각 줄 앞의 번호는 줄 번호이고, 인용할 때는 `{JENKINSFILE_SOURCE}:<줄>`로 쓴다.\n\n"
         f"```\n{format_jenkinsfile(jenkinsfile)}\n```"
-    )
+    ]
+    if not shared_lib:
+        parts.append(NO_SHARED_LIB)
+    else:
+        parts.append(
+            "아래는 Jenkinsfile이 쓰는 Shared Library 소스다. "
+            "이 파일의 줄은 `<파일 경로>:<줄>`로 인용한다(예: `vars/deployApp.groovy:3`)."
+        )
+        for name, body in shared_lib.items():
+            parts.append(f"파일: {name}\n```\n{format_jenkinsfile(body)}\n```")
+    return "\n\n".join(parts)
 
 
 def run_converter(jenkinsfile: str, agent=None) -> ConvertResult:
@@ -88,7 +101,8 @@ def make_converter_node(agent):
                 HumanMessage(build_feedback_message(state.get("validation_errors") or []))
             ]
         else:
-            messages = [HumanMessage(build_request(state.get("jenkinsfile") or ""))]
+            request = build_request(state.get("jenkinsfile") or "", state.get("shared_lib"))
+            messages = [HumanMessage(request)]
         out = agent.invoke({"messages": messages})
         result = out.get("structured_response")
         ok = isinstance(result, ConvertResult)

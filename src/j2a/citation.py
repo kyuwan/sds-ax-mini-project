@@ -4,13 +4,16 @@ Converter가 낸 `citations`를 코드로 검사한다. Chroma를 거치지 않�
 
 (1) 인용 형식과 줄 (`check_citation_lines`)
   1. 형식: `source`가 `파일:줄` 하나인지 (범위·여러 개 금지)
-  2. 파일: `Jenkinsfile`(마스킹된 입력) 또는 가이드 폴더에 실제로 있는 md인지.
+  2. 파일: `Jenkinsfile`(마스킹된 입력), `--lib`로 받은 SL 파일(`vars/…`, `src/…`),
+     또는 가이드 폴더에 실제로 있는 md인지. SL 파일은 규칙상 Jenkinsfile과 같은 원본이다.
      그 밖의 경로는 읽지 않는다 (경로 조작으로 다른 파일을 읽지 못하게).
   3. 줄: 1 이상, 파일 줄 수 이하인지
   4. yml 경로: `yaml_path`가 yml에 있고, 그 위치의 값이 `value`와 같은지
   5. 근거(느슨한 기준, 경로 단위): 같은 경로의 인용 줄 중 하나라도 값의 조각(스칼라, 목록 원소,
      여러 줄 문자열의 각 줄) 하나를 담고 있으면 통과. 한 인용은 출처를, 다른 인용은 근거를
      보일 수 있다. `secrets.*` 값은 이름 규칙(아래)으로 판정하므로 근거 검사를 하지 않는다.
+     `run`은 하나 더 허용한다: 명령의 단어 토큰(영문·숫자·`_`)이 모두 인용한 줄들 어딘가에
+     있으면 통과. 지우기·순서 바꾸기·가이드 규칙으로 바꾸기는 되고, 새 단어를 넣으면 안 된다.
 
 (2) 필드별 규칙 (`check_field_rules`, SERVICE.md 6.1절)
   - 예외: `${{ github.* }}`, `${{ secrets.GITHUB_TOKEN }}` 식으로만 된 값, 최상위 `name`
@@ -21,7 +24,7 @@ Converter가 낸 `citations`를 코드로 검사한다. Chroma를 거치지 않�
   - `runs-on`: 가이드 인용이 하나 이상 있어야 한다. Jenkinsfile 인용은 근거로 세지 않는다.
   - `uses`: `actions_allowlist.yaml`의 값과 글자 그대로 같아야 한다.
   - `run`: 인용이 있으면 된다.
-  - 그 밖: Jenkinsfile 인용이 있거나, 가이드의 "기본값" 줄을 인용해야 한다.
+  - 그 밖: 원본(Jenkinsfile, SL) 인용이 있거나, 가이드의 "기본값" 줄을 인용해야 한다.
 """
 
 import re
@@ -48,6 +51,7 @@ _EXEMPT_EXPR = re.compile(r"\$\{\{\s*(?:github\.[^}]*?|secrets\.GITHUB_TOKEN)\s*
 _CREDENTIAL_ID = re.compile(r"""(?:credentialsId\s*:\s*|credentials\(\s*)['"]([^'"]+)['"]""")
 _DEFAULT_BULLET = re.compile(r"^(\s*)[-*]\s+\*\*기본값\*\*")
 _TABLE_SECRET = re.compile(r"`([A-Z0-9_]+)`")
+_WORD = re.compile(r"\w+")
 _QUOTES = str.maketrans("", "", "'\"`")
 _BOOL_TAG = "tag:yaml.org,2002:bool"
 _NULL_TEXTS = {"", "null", "~"}
@@ -130,6 +134,12 @@ def _pieces(value: Any) -> list[str]:
     return [p for p in pieces if p]
 
 
+def _run_tokens(value: Any) -> list[str]:
+    """`run` 명령의 단어 토큰. secret 참조와 예외 식(`github.*` 등)은 빼고 센다."""
+    text = _EXEMPT_EXPR.sub(" ", _SECRET_EXPR.sub(" ", _text(value)))
+    return _WORD.findall(text)
+
+
 def resolve_path(doc: Any, path: str) -> tuple[bool, Any]:
     """`jobs.build.steps[1].run` 형식의 경로로 값을 찾는다. 배열 번호는 0부터. (찾음, 값)."""
     if not _PATH.match(path):
@@ -188,10 +198,18 @@ def _walk(
 
 
 def load_sources(
-    jenkinsfile: str, guide_dir: Path = GUIDE_DIR, root: Path = Path(".")
+    jenkinsfile: str,
+    guide_dir: Path = GUIDE_DIR,
+    root: Path = Path("."),
+    shared_lib: Mapping[str, str] | None = None,
 ) -> dict[str, list[str]]:
-    """인용할 수 있는 파일 → 줄 목록. Jenkinsfile과 가이드 폴더의 md만 들어간다."""
+    """인용할 수 있는 파일 → 줄 목록.
+
+    Jenkinsfile, Shared Library 파일(`vars/…`, `src/…`), 가이드 폴더의 md만 들어간다.
+    """
     sources = {JENKINSFILE_SOURCE: jenkinsfile.splitlines()}
+    for name, text in (shared_lib or {}).items():
+        sources[name] = text.splitlines()
     for path in sorted(guide_dir.glob("*.md")):
         rel = path.resolve().relative_to(root.resolve()).as_posix()
         sources[rel] = path.read_text(encoding="utf-8").splitlines()
@@ -233,7 +251,10 @@ def common_secrets(guide_lines: list[str]) -> set[str]:
 
 
 def derived_secrets(jenkinsfile: str) -> set[str]:
-    """Jenkinsfile `credentialsId`를 가이드 11절 이름 규칙대로 바꾼 secret 이름(접미사 포함)."""
+    """원본(Jenkinsfile, SL) `credentialsId`를 가이드 11절 이름 규칙대로 바꾼 secret 이름.
+
+    접미사(`_USERNAME` 등)를 붙인 이름도 포함한다.
+    """
     names: set[str] = set()
     for cred_id in _CREDENTIAL_ID.findall(jenkinsfile):
         base = re.sub(r"[-.]", "_", cred_id).upper()
@@ -274,6 +295,10 @@ def _check_one(
     return None, _Cited(yaml_path, source.strip(), file, line_no)
 
 
+def _is_run_path(path: str) -> bool:
+    return path == "run" or path.endswith(".run")
+
+
 def _collect(
     result: ConvertResult, doc: Any, sources: dict[str, list[str]]
 ) -> tuple[list[str], list[_Cited]]:
@@ -290,13 +315,27 @@ def _collect(
     for c in cited:
         by_path.setdefault(c.yaml_path, []).append(c)
     for path, group in by_path.items():
-        pieces = _pieces(resolve_path(doc, path)[1])
+        value = resolve_path(doc, path)[1]
+        pieces = _pieces(value)
         lines = [_norm(sources[c.file][c.line - 1]) for c in group]
-        if pieces and not any(p in line for p in pieces for line in lines):
-            srcs = ", ".join(c.source for c in group)
+        if not pieces or any(p in line for p in pieces for line in lines):
+            continue
+        srcs = ", ".join(c.source for c in group)
+        if _is_run_path(path):
+            cited_words = {w for c in group for w in _WORD.findall(sources[c.file][c.line - 1])}
+            missing = [w for w in dict.fromkeys(_run_tokens(value)) if w not in cited_words]
+            if not missing:
+                continue
+            shown = ", ".join(missing[:5]) + (" 등" if len(missing) > 5 else "")
             errors.append(
-                f"{path}: {srcs} - 인용한 줄에 값의 근거가 없습니다. 값이 나오는 줄을 인용하세요."
+                f"{path}: {srcs} - 인용한 줄에 값의 근거가 없습니다. "
+                f"명령의 단어 '{shown}'이 인용한 줄 어디에도 없습니다. "
+                "원본 명령 줄과, 명령을 바꿨다면 그 근거인 가이드 규칙 줄을 함께 인용하세요."
             )
+            continue
+        errors.append(
+            f"{path}: {srcs} - 인용한 줄에 값의 근거가 없습니다. 값이 나오는 줄을 인용하세요."
+        )
     return errors, cited
 
 
@@ -310,10 +349,11 @@ def _field_errors(
     defaults: dict[str, set[int]],
     allowed_uses: set[str],
     allowed_secrets: set[str],
+    origin_files: frozenset[str],
 ) -> list[str]:
     path = leaf.path
-    guide = [c for c in cites if c.file != JENKINSFILE_SOURCE]
-    from_jenkinsfile = any(c.file == JENKINSFILE_SOURCE for c in cites)
+    guide = [c for c in cites if c.file not in origin_files]
+    from_origin = any(c.file in origin_files for c in cites)
 
     if _has_secret(leaf.value):
         errors = []
@@ -342,7 +382,7 @@ def _field_errors(
                 "`list_allowed_actions` 목록의 값만 글자 그대로 쓰세요."
             ]
         return []
-    if leaf.field == "run" or from_jenkinsfile:
+    if leaf.field == "run" or from_origin:
         return []
     if not any(c.line in defaults.get(c.file, set()) for c in guide):
         return [
@@ -358,12 +398,16 @@ def check_field_rules(
     sources: dict[str, list[str]],
     allowed_uses: set[str],
     allowed_secrets: set[str],
+    origin_files: frozenset[str] = frozenset({JENKINSFILE_SOURCE}),
 ) -> list[str]:
-    """yml 값마다 인용 누락과 필드별 허용 출처를 검사한다 (SERVICE.md 6.1절)."""
+    """yml 값마다 인용 누락과 필드별 허용 출처를 검사한다 (SERVICE.md 6.1절).
+
+    `origin_files`는 원본 파일(Jenkinsfile, SL 파일)이다. 그 밖의 파일은 가이드로 본다.
+    """
     by_path: dict[str, list[_Cited]] = {}
     for c in cited:
         by_path.setdefault(c.yaml_path, []).append(c)
-    defaults = {f: default_lines(lines) for f, lines in sources.items() if f != JENKINSFILE_SOURCE}
+    defaults = {f: default_lines(ls) for f, ls in sources.items() if f not in origin_files}
 
     errors: list[str] = []
     for leaf in _walk(doc):
@@ -373,7 +417,11 @@ def check_field_rules(
         if not cites:
             errors.append(f"{leaf.path}: 인용이 없습니다. 이 값의 근거 `파일:줄`을 인용하세요.")
             continue
-        errors.extend(_field_errors(leaf, cites, sources, defaults, allowed_uses, allowed_secrets))
+        errors.extend(
+            _field_errors(
+                leaf, cites, sources, defaults, allowed_uses, allowed_secrets, origin_files
+            )
+        )
     return errors
 
 
@@ -386,22 +434,27 @@ def check_citations(
     guide_dir: Path = GUIDE_DIR,
     root: Path = Path("."),
     allowlist_path: Path = ALLOWLIST_PATH,
+    shared_lib: Mapping[str, str] | None = None,
 ) -> list[str]:
     """인용 형식·줄·근거와 필드별 규칙을 검사해 오류 목록을 돌려준다. 비어 있으면 통과.
 
-    `jenkinsfile`은 Converter가 본 것과 같은 마스킹된 텍스트여야 줄 번호와 값이 맞는다.
+    `jenkinsfile`과 `shared_lib`(SL 파일 경로 → 텍스트)은 Converter가 본 것과 같은 마스킹된
+    텍스트여야 줄 번호와 값이 맞는다. SL 파일은 규칙상 Jenkinsfile과 같은 원본으로 본다.
     """
     try:
         doc = load_workflow(result.workflow_yaml)
     except yaml.YAMLError:
         return ["yml을 파싱할 수 없어 인용을 검사하지 못했습니다."]
-    sources = load_sources(jenkinsfile, guide_dir, root)
+    lib = dict(shared_lib or {})
+    sources = load_sources(jenkinsfile, guide_dir, root, lib)
     errors, cited = _collect(result, doc, sources)
 
+    origin = frozenset({JENKINSFILE_SOURCE, *lib})
     allowed_uses = {a["uses"] for a in load_allowlist(allowlist_path)["actions"]}
-    guide_lines = [line for f, ls in sources.items() if f != JENKINSFILE_SOURCE for line in ls]
-    allowed_secrets = common_secrets(guide_lines) | derived_secrets(jenkinsfile)
-    errors += check_field_rules(doc, cited, sources, allowed_uses, allowed_secrets)
+    guide_lines = [line for f, ls in sources.items() if f not in origin for line in ls]
+    origin_text = "\n".join([jenkinsfile, *lib.values()])
+    allowed_secrets = common_secrets(guide_lines) | derived_secrets(origin_text)
+    errors += check_field_rules(doc, cited, sources, allowed_uses, allowed_secrets, origin)
     return errors
 
 

@@ -3,7 +3,7 @@
 Jenkins → GitHub Actions 전환 Agent 프로젝트입니다. 서비스 명세는 [SERVICE.md](SERVICE.md)에 있습니다.
 명세와 코드가 다르면 명세를 따르고, 명세를 바꿀 때는 먼저 사용자에게 확인합니다.
 
-**현재 단계**: SERVICE.md 13절 1단계 시작 전 (명세와 데이터만 있음). 지금 단계보다 뒤의 기능은 먼저 만들지 않습니다. 단계를 마치면 이 줄을 갱신합니다.
+**현재 단계**: SERVICE.md 13절 1단계 완료, 2단계(Guard·질의응답·UI) 시작 전. 지금 단계보다 뒤의 기능은 먼저 만들지 않습니다. 단계를 마치면 이 줄을 갱신합니다.
 
 ## 작업 방식
 
@@ -57,6 +57,7 @@ src/j2a/
   logging_setup.py   # JSON 구조화 로그 (logs/), 마스킹 필터 적용
   middleware.py      # MaskingMiddleware, LoggingMiddleware (masking.py를 공유)
   citation.py        # 출처 인용 검사기
+  shared_lib.py      # --lib 디렉터리에서 vars/·src/ .groovy 읽기
   rag/               # chunker.py(H2 분할), index.py(색인·해시 검사), allowlist.py(Action 표 → yaml)
   tools/             # guide_search, allowlist_lookup, docs_search, actionlint, github_mcp
   graph/
@@ -82,6 +83,7 @@ tests/
       intent: Literal["convert", "pr", "qa", "refuse"]
       user_input: str               # 마스킹을 거친 입력
       jenkinsfile: str | None
+      shared_lib: dict[str, str] | None  # SL 파일 경로(vars/…, src/…) → 텍스트 (--lib)
       repo: str | None              # pr일 때 "owner/repo"
       result: ConvertResult | None  # workflow_yaml, citations, todos, unconverted, secrets_to_register
       converter_messages: list[AnyMessage]  # Converter 대화 이력. 재시도 때 오류 메시지를 덧붙임
@@ -92,7 +94,7 @@ tests/
       pr_url: str | None
   ```
 
-  - `citations`는 `[{yaml_path, value, source: "file:line"}]` 형식입니다.
+  - `citations`는 `[{yaml_path, value, source: "file:line"}]` 형식입니다. SL 파일은 `vars/deployApp.groovy:12`처럼 lib 디렉터리 기준 경로로 인용합니다.
 - **휴먼 인 더 루프**
   - Human Review는 `interrupt()`로 멈추고 `Command(resume=...)`로 이어 갑니다.
   - checkpointer는 SqliteSaver(`CHECKPOINT_DB`)입니다.

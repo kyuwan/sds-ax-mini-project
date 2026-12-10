@@ -48,13 +48,13 @@ SERVICE.md 13절을 작업 단위로 나눈 목록입니다. 한 번에 하나�
   - 확인: 정상 인용 통과, 없는 줄·없는 파일 인용은 오류인 pytest
 - [x] **T18 citation.py (2) 필드별 규칙**: SERVICE.md 6.1절(`runs-on`·`secrets.*`는 가이드만, `uses`는 allowlist 일치, 기본값 규칙, `GITHUB_TOKEN`·`github.*` 예외)
   - 확인: 필드별 정상·오류 케이스 pytest 통과
-- [ ] **T19 Validator에 인용 검사 연결**: actionlint + 인용 검사, 재시도 시 이전 메시지를 고치지 않고 새 메시지로 오류 전달
+- [x] **T19 Validator에 인용 검사 연결**: actionlint + 인용 검사, 재시도 시 이전 메시지를 고치지 않고 새 메시지로 오류 전달
   - 확인: 가짜 LLM으로 인용 실패 → 2회차에 오류 메시지 수신, 이전 메시지는 그대로인 pytest
-- [ ] **T20 변환 보고서**: 변환 항목과 출처, TODO, 미변환 항목과 이유, 등록할 secret, 검증 결과(시도 횟수)
+- [x] **T20 변환 보고서**: 변환 항목과 출처, TODO, 미변환 항목과 이유, 등록할 secret, 검증 결과(시도 횟수)
   - 확인: convert 출력 보고서에 다섯 항목 제목이 모두 있음
-- [ ] **T21 Shared Library `--lib`**: `vars/`·`src/` 읽기, 인용 `SL파일:줄`, 소스가 없으면 TODO
+- [x] **T21 Shared Library `--lib`**: `vars/`·`src/` 읽기, 인용 `SL파일:줄`, 소스가 없으면 TODO
   - 확인: `tests/fixtures/shared-lib/vars/*.groovy`를 쓰는 Jenkinsfile 변환 결과의 인용에 `vars/…:N`이 있음
-- [ ] **T22 1단계 완료 확인**: SERVICE.md 13절 1단계 완료 조건 점검, CLAUDE.md "현재 단계" 갱신
+- [x] **T22 1단계 완료 확인**: SERVICE.md 13절 1단계 완료 조건 점검, CLAUDE.md "현재 단계" 갱신
   - 확인: index → convert → actionlint 통과, 인용이 가이드 실제 줄과 일치, `logs/` grep에 비밀값 없음
 
 ## M3. 2단계: Guard·질의응답·UI

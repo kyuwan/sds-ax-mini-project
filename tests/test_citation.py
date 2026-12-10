@@ -2,6 +2,7 @@
 
 (1) 형식·줄·근거, (2) 필드별 규칙. 실제 가이드와 Jenkinsfile.min을 직접 읽는다."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -13,6 +14,7 @@ from j2a.citation import (
     resolve_path,
 )
 from j2a.graph.state import Citation, ConvertResult
+from j2a.masking import mask
 
 ROOT = Path(__file__).parent.parent
 GUIDE_DIR = ROOT / "data" / "guide"
@@ -500,3 +502,43 @@ def test_derived_secrets_follow_naming_rule():
     assert {"NEXUS_DEPLOY", "NEXUS_DEPLOY_USERNAME", "NEXUS_DEPLOY_PASSWORD"} <= names
     assert {"KUBE_CONFIG_B64", "KUBE_CONFIG_USR", "KUBE_CONFIG_PSW"} <= names
     assert "NEXUS" not in names
+
+
+# --- run 토큰 출처 (느슨한 근거) ------------------------------------------------
+
+SECRET_JENKINSFILE = mask(
+    (ROOT / "tests" / "fixtures" / "Jenkinsfile.secret").read_text(encoding="utf-8")
+)
+
+
+def _check_run(run: str, *sources: str, jenkinsfile: str = JENKINSFILE) -> list[str]:
+    path = "jobs.build.steps[0].run"
+    result = ConvertResult(
+        workflow_yaml=f"jobs:\n  build:\n    steps:\n      - run: {json.dumps(run)}\n",
+        citations=[Citation(yaml_path=path, value=run, source=s) for s in sources],
+        todos=[],
+        unconverted=[],
+        secrets_to_register=[],
+    )
+    return check_citation_lines(result, jenkinsfile, GUIDE_DIR, ROOT)
+
+
+def test_run_with_removed_url_credentials_passes():
+    # 마스킹된 URL 인증정보(***:***@)를 지운 명령: 단어는 모두 원본 줄에 있다
+    run = 'curl -u "$U:$P" -T build/app.jar https://nexus.example.com/repo/'
+    assert _check_run(run, "Jenkinsfile:18", jenkinsfile=SECRET_JENKINSFILE) == []
+
+
+def test_run_combining_cited_lines_passes():
+    assert _check_run("make build && make test", "Jenkinsfile:6", "Jenkinsfile:11") == []
+
+
+def test_run_with_new_word_fails():
+    errors = _check_run("make build && rm -rf dist", "Jenkinsfile:6")
+    assert len(errors) == 1
+    assert "근거가 없습니다" in errors[0] and "'rm, rf, dist'" in errors[0]
+
+
+def test_run_tokens_ignore_secret_and_github_expressions():
+    run = "make build ${{ secrets.API_TOKEN }} ${{ github.sha }}"
+    assert _check_run(run, "Jenkinsfile:6") == []

@@ -19,7 +19,10 @@ from j2a.masking import MASK, mask
 
 
 def mask_input_node(state: J2AState) -> dict:
-    """진입 노드: 사용자 입력과 Jenkinsfile을 한 번 마스킹한다. 이후 노드는 마스킹된 값만 본다."""
+    """진입 노드: 사용자 입력, Jenkinsfile, SL 파일을 한 번 마스킹한다.
+
+    이후 노드는 마스킹된 값만 본다.
+    """
     update: dict = {}
     masked = 0
     for key in ("user_input", "jenkinsfile"):
@@ -27,6 +30,10 @@ def mask_input_node(state: J2AState) -> dict:
         if value is not None:
             update[key] = mask(value)
             masked += update[key].count(MASK) - value.count(MASK)
+    lib = state.get("shared_lib")
+    if lib:
+        update["shared_lib"] = {name: mask(text) for name, text in lib.items()}
+        masked += sum(update["shared_lib"][n].count(MASK) - t.count(MASK) for n, t in lib.items())
     log_event("input.masked", masked=masked)
     return update
 
@@ -61,8 +68,16 @@ def build_graph(converter_agent=None, checkpointer=None):
     return graph.compile(checkpointer=checkpointer)
 
 
-def run_conversion(jenkinsfile: str, graph=None, request_id: str | None = None) -> J2AState:
-    """Jenkinsfile 하나를 변환 경로 그래프로 실행해 최종 상태를 돌려준다. CLI와 UI가 함께 쓴다."""
+def run_conversion(
+    jenkinsfile: str,
+    graph=None,
+    request_id: str | None = None,
+    shared_lib: dict[str, str] | None = None,
+) -> J2AState:
+    """Jenkinsfile 하나를 변환 경로 그래프로 실행해 최종 상태를 돌려준다. CLI와 UI가 함께 쓴다.
+
+    `shared_lib`은 `load_shared_lib`로 읽은 SL 파일(경로 → 텍스트)이다.
+    """
     graph = graph if graph is not None else build_graph()
     request_id = request_id or str(uuid.uuid4())
     state: J2AState = {
@@ -70,6 +85,7 @@ def run_conversion(jenkinsfile: str, graph=None, request_id: str | None = None) 
         "intent": "convert",
         "user_input": "",
         "jenkinsfile": jenkinsfile,
+        "shared_lib": shared_lib or None,
         "repo": None,
         "result": None,
         "converter_messages": [],
@@ -81,7 +97,10 @@ def run_conversion(jenkinsfile: str, graph=None, request_id: str | None = None) 
     }
     with bind_request_id(request_id):
         log_event(
-            "request.start", intent="convert", jenkinsfile_lines=len(jenkinsfile.splitlines())
+            "request.start",
+            intent="convert",
+            jenkinsfile_lines=len(jenkinsfile.splitlines()),
+            shared_lib_files=len(shared_lib or {}),
         )
         final = graph.invoke(state)
         passed = not final.get("validation_errors") and final.get("result") is not None

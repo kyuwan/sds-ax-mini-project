@@ -11,7 +11,12 @@ from langgraph.graph import END
 from j2a.graph.agents.converter import build_converter
 from j2a.graph.builder import build_graph, route_after_validation
 from j2a.graph.nodes import validator as validator_mod
-from j2a.graph.nodes.validator import NO_RESULT_ERROR, build_feedback_message
+from j2a.graph.nodes.validator import (
+    ACTIONLINT_TAG,
+    CITATION_TAG,
+    NO_RESULT_ERROR,
+    build_feedback_message,
+)
 
 ROOT = Path(__file__).parent.parent
 JENKINSFILE_MIN = (ROOT / "tests" / "fixtures" / "Jenkinsfile.min").read_text("utf-8")
@@ -36,8 +41,12 @@ def search_internal_guide(query: str) -> str:
     return "[1] data/guide/jenkins-to-actions.md:1-2 | 가짜"
 
 
-def make_graph(responses, validations, monkeypatch):
-    """응답을 차례로 내는 가짜 모델과, 검증 결과를 차례로 내는 가짜 actionlint로 그래프를 만든다."""
+def make_graph(responses, validations, monkeypatch, real_citations=False):
+    """응답을 차례로 내는 가짜 모델과, 검증 결과를 차례로 내는 가짜 actionlint로 그래프를 만든다.
+
+    `real_citations`가 거짓이면 인용 검사를 통과로 바꾼다.
+    이 파일의 다른 테스트는 actionlint 흐름만 본다.
+    """
     model = fake_agent_model(responses)
     queue = list(validations)
     checked: list[str] = []
@@ -47,6 +56,8 @@ def make_graph(responses, validations, monkeypatch):
         return queue.pop(0)
 
     monkeypatch.setattr(validator_mod, "validate_workflow", fake_validate)
+    if not real_citations:
+        monkeypatch.setattr(validator_mod, "check_citations", lambda *a, **k: [])
     agent = build_converter(model=model, tools=[search_internal_guide])
     return build_graph(converter_agent=agent), model, checked
 
@@ -91,7 +102,7 @@ def test_retry_appends_feedback_without_editing_history(monkeypatch):
     # 이전 메시지는 그대로이고, 그 뒤에 이전 응답과 피드백 메시지가 덧붙는다
     assert [m.content for m in second[: len(first)]] == [m.content for m in first]
     assert isinstance(second[-1], HumanMessage)
-    assert second[-1].content == build_feedback_message([ERR])
+    assert second[-1].content == build_feedback_message([f"{ACTIONLINT_TAG} {ERR}"])
 
 
 def test_ends_with_failure_report_after_three_failures(monkeypatch):
@@ -106,7 +117,7 @@ def test_ends_with_failure_report_after_three_failures(monkeypatch):
     assert len(model.seen) == 3
     assert len(checked) == 3
     assert final["attempts"] == 3
-    assert final["validation_errors"] == [ERR]
+    assert final["validation_errors"] == [f"{ACTIONLINT_TAG} {ERR}"]
     report = final["answer"]
     assert "3회" in report and "PR로 만들 수 없습니다" in report
     assert ERR in report
@@ -147,6 +158,7 @@ def test_missing_structured_output_is_retried(monkeypatch):
 
     queue = [[]]
     monkeypatch.setattr(validator_mod, "validate_workflow", lambda y: queue.pop(0))
+    monkeypatch.setattr(validator_mod, "check_citations", lambda *a, **k: [])
     agent = StubAgent()
 
     final = build_graph(converter_agent=agent).invoke(initial_state())
@@ -155,6 +167,44 @@ def test_missing_structured_output_is_retried(monkeypatch):
     assert agent.calls[1][-1].content == build_feedback_message([NO_RESULT_ERROR])
     assert final["attempts"] == 1
     assert final["result"] == good
+
+
+GUIDE = "data/guide/jenkins-to-actions.md"
+_GUIDE_LINES = (ROOT / GUIDE).read_text(encoding="utf-8").splitlines()
+DEFAULT_LINE = _GUIDE_LINES.index("    pull_request:") + 1  # 15절 트리거 기본값
+
+
+def cited_json(source: str) -> AIMessage:
+    """`on.pull_request` 하나를 `source`로 인용한 결과."""
+    data = {
+        "workflow_yaml": "on:\n  pull_request:\n",
+        "citations": [{"yaml_path": "on.pull_request", "value": "", "source": source}],
+        "todos": [],
+        "unconverted": [],
+        "secrets_to_register": [],
+    }
+    return AIMessage(content=json.dumps(data, ensure_ascii=False))
+
+
+def test_citation_failure_is_sent_as_new_message(monkeypatch):
+    """(T19) 실제 인용 검사기: 1회차 인용 실패 → 2회차에 오류 메시지를 받고 이전 메시지는 그대로."""
+    graph, model, _ = make_graph(
+        [cited_json("Jenkinsfile:99"), cited_json(f"{GUIDE}:{DEFAULT_LINE}")],
+        [[], []],
+        monkeypatch,
+        real_citations=True,
+    )
+
+    final = graph.invoke(initial_state())
+
+    assert final["attempts"] == 1
+    assert final["validation_errors"] == []
+    first, second = model.seen
+    assert [m.content for m in second[: len(first)]] == [m.content for m in first]
+    feedback = second[-1]
+    assert isinstance(feedback, HumanMessage)
+    assert f"{CITATION_TAG} on.pull_request: Jenkinsfile:99" in feedback.content
+    assert "없는 줄입니다" in feedback.content
 
 
 def test_route_after_validation_boundaries():

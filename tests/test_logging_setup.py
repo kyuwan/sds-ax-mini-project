@@ -119,6 +119,7 @@ def test_convert_secret_fixture_leaves_no_secret_in_logs(isolated_logs, monkeypa
     # 첫 검증은 원문 비밀값이 섞인 오류를 내서, 오류 로그에서도 가려지는지 본다
     queue = [[f"6:5: password = 'Fake-Pass-1234!' {FIXTURE_SECRETS[1]}"], []]
     monkeypatch.setattr(validator_mod, "validate_workflow", lambda y: queue.pop(0))
+    monkeypatch.setattr(validator_mod, "check_citations", lambda *a, **k: [])
     monkeypatch.setattr(cli, "load_settings", lambda: Settings())
     monkeypatch.setattr(cli, "ensure_index_current", lambda persist_dir: None)
     monkeypatch.setattr(cli, "build_graph", lambda: build_graph(converter_agent=agent))

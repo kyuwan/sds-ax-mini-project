@@ -55,6 +55,7 @@ class J2AState(TypedDict):
     intent: Literal["convert", "pr", "qa", "refuse"]
     user_input: str  # 마스킹을 거친 입력
     jenkinsfile: str | None
+    shared_lib: dict[str, str] | None  # SL 파일 경로(`vars/…`, `src/…`) → 텍스트. 없으면 None
     repo: str | None  # pr일 때 "owner/repo"
     result: ConvertResult | None
     converter_messages: list[AnyMessage]  # Converter 대화 이력(마스킹된 내용만). 재시도 때 덧붙임
