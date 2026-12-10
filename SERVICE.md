@@ -199,9 +199,9 @@ START → [입력 마스킹] → [Guard] 주제·의도 판정
 |---|---|
 | 임베딩 차원 | 1024로 고정합니다. 바꾸면 전부 다시 색인해야 합니다. |
 | chunk 단위 | H2 섹션 하나가 chunk 하나입니다. 가이드가 섹션마다 따로 읽어도 이해되게 쓰여 있고, 가장 긴 섹션(9절 3,601자)도 Titan 입력 한도보다 훨씬 작기 때문입니다. |
-| top-k | 5부터 시작합니다. |
+| top-k | 3입니다. 가이드가 16개 chunk뿐이라 3개로 충분합니다. |
 
-- **측정**: [eval/rag_samples.json](eval/rag_samples.json)(20문항, 16개 섹션을 모두 포함)으로 recall@5를 잽니다. **0.9 이상이면 통과**입니다.
+- **측정**: [eval/rag_samples.json](eval/rag_samples.json)(20문항, 16개 섹션을 모두 포함)으로 recall@3을 잽니다. **0.9 이상이면 통과**입니다.
   - 통과하지 못하면 놓친 질문의 섹션만 더 나눕니다. 표는 헤더 행을 반복해 행 묶음으로, 예시는 코드 블록 단위로 나눕니다.
   - eval_set.json으로는 튜닝하지 않습니다. 평가 세트로 튜닝하면 평가 결과를 믿을 수 없습니다.
 
@@ -293,7 +293,7 @@ yml의 각 값에는 아래 출처가 있어야 하며, 인용 검사기가 자�
 | LLM 모델 | Claude Sonnet 5.5, global 프로필 | Sonnet 4.5는 Legacy(2027-04-08 EOL). 서울은 global 프로필만 지원 (4.1절) |
 | GitHub MCP tool | v2.3.0 기준 8개, `--tools`로 등록 | 4.2절 |
 | chunk | H2 하나 = chunk 하나, 측정 후 필요한 섹션만 분할 | 5.2절 |
-| RAG 통과 기준 | recall@5 ≥ 0.9, 20문항 | 5.2절 |
+| RAG 통과 기준 | recall@3 ≥ 0.9, 20문항 | 5.2절 |
 | 거부 메시지 | 고정 문구 + 판정 사유 | 3.4절 |
 | 공식 문서 검색 | Tavily + fetch | 4.1절 |
 | qa 채점 | LLM-as-judge | 8.1절 |
@@ -310,4 +310,4 @@ yml의 각 값에는 아래 출처가 있어야 하며, 인용 검사기가 자�
 | **1. 골격·보안·RAG·변환** | 설정, 마스킹, 로깅, chunker, `j2a index`와 해시 검사, Converter ⇄ Validator 경로(의도는 CLI 명령으로 정하고 Guard는 2단계에서), `j2a convert <Jenkinsfile> [--lib <디렉터리>] [-o out.yml]` | Sonnet 5.5에서 Converter 구조화 출력이 동작(`tool_choice` 제약 확인), `j2a index` → `j2a convert` 결과가 actionlint 통과, 인용이 가이드 실제 줄과 일치, `logs/`에 비밀값 없음(grep) |
 | **2. Guard·질의응답·UI** | Guard를 진입점으로 연결, QA Agent, `j2a ask "질문"`, UI 변환·질문하기 탭 | 범위 밖 질문 거부, withCredentials 답변에 가이드 출처, UI와 CLI 결과 동일, 변환 탭 줄별 출처 표시, sec-001 입력 시 화면에 비밀값 없음 |
 | **3. GitHub MCP·HITL·PR** | MCP 연결과 allowlist 필터, Human Review와 SqliteSaver, `j2a pr <Jenkinsfile> --repo owner/repo [--base main] [--name ci]`, `j2a resume <request_id>`, UI PR 생성·승인 대기 탭 | 테스트 저장소에 PR 생성. mock MCP로 승인 전 쓰기 0회, 거부 시 GitHub 호출 없음, 수정 yml의 Validator 재통과, 승인 후 yml 변경 시 중단, 재시작 후 `j2a resume`과 UI 새로 고침 후 이어서 승인, allowlist 밖 tool 미등록 |
-| **4. 평가** | `j2a eval` (8절), RAG recall@5 측정 (5.2절) | 유형별 통과율 리포트 출력 |
+| **4. 평가** | `j2a eval` (8절), RAG recall@3 측정 (5.2절) | 유형별 통과율 리포트 출력 |

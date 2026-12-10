@@ -103,8 +103,8 @@ SERVICE.md 13절을 작업 단위로 나눈 목록입니다. 한 번에 하나�
 
 ## M5. 4단계: 평가
 
-- [ ] **T42 RAG recall@5 측정**: `eval/rag_samples.json` 20문항
-  - 확인: recall@5 수치와 놓친 질문 목록 출력 (0.9 미만이면 5.2절대로 해당 섹션만 분할하는 작업을 추가)
+- [ ] **T42 RAG recall@3 측정**: `eval/rag_samples.json` 20문항
+  - 확인: recall@3 수치와 놓친 질문 목록 출력 (0.9 미만이면 5.2절대로 해당 섹션만 분할하는 작업을 추가)
 - [ ] **T43 평가 러너 골격**: `j2a eval`, 케이스 3회 실행·2회 통과 판정, `eval/results/<timestamp>.json` 저장
   - 확인: 가짜 판정 함수로 2/3 규칙 pytest, 결과 파일 생성
 - [ ] **T44 conversion 판정**: actionlint, 인용 검사, `_meta.conversion_expect_keys`의 키 전부를 코드로 판정
