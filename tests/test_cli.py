@@ -75,6 +75,8 @@ def search_internal_guide(query: str) -> str:
 
 
 class OkSettings:
+    log_level = "INFO"
+
     def require(self, *groups):
         return None
 
@@ -140,6 +142,8 @@ def test_convert_fails_without_settings(monkeypatch):
     from j2a.config import ConfigError
 
     class Missing:
+        log_level = "INFO"
+
         def require(self, *groups):
             raise ConfigError("필수 설정이 없습니다: ACTIONLINT_PATH")
 

@@ -14,16 +14,20 @@ from j2a.graph.agents.converter import build_converter, make_converter_node
 from j2a.graph.nodes.report import failure_report_node
 from j2a.graph.nodes.validator import MAX_ATTEMPTS, validator_node
 from j2a.graph.state import J2AState
-from j2a.masking import mask
+from j2a.logging_setup import bind_request_id, log_event
+from j2a.masking import MASK, mask
 
 
 def mask_input_node(state: J2AState) -> dict:
     """진입 노드: 사용자 입력과 Jenkinsfile을 한 번 마스킹한다. 이후 노드는 마스킹된 값만 본다."""
     update: dict = {}
+    masked = 0
     for key in ("user_input", "jenkinsfile"):
         value = state.get(key)
         if value is not None:
             update[key] = mask(value)
+            masked += update[key].count(MASK) - value.count(MASK)
+    log_event("input.masked", masked=masked)
     return update
 
 
@@ -60,8 +64,9 @@ def build_graph(converter_agent=None, checkpointer=None):
 def run_conversion(jenkinsfile: str, graph=None, request_id: str | None = None) -> J2AState:
     """Jenkinsfile 하나를 변환 경로 그래프로 실행해 최종 상태를 돌려준다. CLI와 UI가 함께 쓴다."""
     graph = graph if graph is not None else build_graph()
+    request_id = request_id or str(uuid.uuid4())
     state: J2AState = {
-        "request_id": request_id or str(uuid.uuid4()),
+        "request_id": request_id,
         "intent": "convert",
         "user_input": "",
         "jenkinsfile": jenkinsfile,
@@ -74,4 +79,15 @@ def run_conversion(jenkinsfile: str, graph=None, request_id: str | None = None) 
         "review": None,
         "pr_url": None,
     }
-    return graph.invoke(state)
+    with bind_request_id(request_id):
+        log_event(
+            "request.start", intent="convert", jenkinsfile_lines=len(jenkinsfile.splitlines())
+        )
+        final = graph.invoke(state)
+        passed = not final.get("validation_errors") and final.get("result") is not None
+        log_event(
+            "request.end",
+            status="passed" if passed else "failed",
+            attempts=final.get("attempts", 0),
+        )
+    return final

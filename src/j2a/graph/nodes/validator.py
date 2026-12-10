@@ -9,6 +9,7 @@
 """
 
 from j2a.graph.state import J2AState
+from j2a.logging_setup import log_event
 from j2a.tools.actionlint import validate_workflow
 
 MAX_ATTEMPTS = 3
@@ -20,8 +21,11 @@ def validator_node(state: J2AState) -> dict:
     result = state.get("result")
     errors = [NO_RESULT_ERROR] if result is None else validate_workflow(result.workflow_yaml)
     if not errors:
+        log_event("validation.result", passed=True, attempts=state.get("attempts", 0))
         return {"validation_errors": []}
-    return {"validation_errors": errors, "attempts": state.get("attempts", 0) + 1}
+    attempts = state.get("attempts", 0) + 1
+    log_event("validation.result", passed=False, errors=errors, attempts=attempts)
+    return {"validation_errors": errors, "attempts": attempts}
 
 
 def build_feedback_message(errors: list[str]) -> str:

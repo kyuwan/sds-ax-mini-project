@@ -4,6 +4,7 @@
 """
 
 from j2a.graph.state import J2AState
+from j2a.logging_setup import log_event
 from j2a.masking import mask
 
 
@@ -29,6 +30,7 @@ def build_failure_report(state: J2AState) -> str:
 
 
 def failure_report_node(state: J2AState) -> dict:
+    log_event("convert.failed", attempts=state.get("attempts", 0))
     return {"answer": build_failure_report(state)}
 
 

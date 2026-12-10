@@ -14,6 +14,7 @@ from langchain_core.tools import BaseTool
 from j2a.graph.nodes.validator import build_feedback_message
 from j2a.graph.state import ConvertResult, J2AState
 from j2a.llm import get_chat_model
+from j2a.logging_setup import log_event
 from j2a.masking import mask
 from j2a.prompts import load_prompt
 from j2a.tools.guide_search import make_guide_search_tool
@@ -78,8 +79,15 @@ def make_converter_node(agent):
             messages = [HumanMessage(build_request(state.get("jenkinsfile") or ""))]
         out = agent.invoke({"messages": messages})
         result = out.get("structured_response")
+        ok = isinstance(result, ConvertResult)
+        log_event(
+            "converter.result",
+            attempt=state.get("attempts", 0) + 1,
+            has_result=ok,
+            todos=len(result.todos) if ok else 0,
+        )
         return {
-            "result": result if isinstance(result, ConvertResult) else None,
+            "result": result if ok else None,
             "converter_messages": out["messages"],
         }
 
