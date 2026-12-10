@@ -66,6 +66,7 @@ src/j2a/
   graph/
     state.py         # J2AState, ConvertResult, ReviewDecision
     builder.py       # StateGraph 조립, 라우팅, 재시도 루프, checkpointer
+    checkpoint.py    # SqliteSaver 열기, request_id = thread_id, 역직렬화 허용 목록(상태 모델만)
     nodes/           # guard, validator, human_review, pr_publisher
     agents/          # converter, qa (create_agent)
   prompts/           # guard.md, converter.md, qa.md

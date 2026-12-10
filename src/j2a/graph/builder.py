@@ -18,6 +18,7 @@ from langgraph.graph import END, START, StateGraph
 
 from j2a.graph.agents.converter import build_converter, make_converter_node
 from j2a.graph.agents.qa import make_qa_node
+from j2a.graph.checkpoint import thread_config
 from j2a.graph.nodes.guard import make_guard_node, refuse_node
 from j2a.graph.nodes.report import failure_report_node
 from j2a.graph.nodes.validator import MAX_ATTEMPTS, validator_node
@@ -173,7 +174,7 @@ def _invoke(graph, state: J2AState) -> J2AState:
             jenkinsfile_lines=len(jenkinsfile.splitlines()),
             shared_lib_files=len(state.get("shared_lib") or {}),
         )
-        final = graph.invoke(state)
+        final = graph.invoke(state, config=thread_config(state["request_id"]))
         log_event(
             "request.end",
             intent=final.get("intent"),
