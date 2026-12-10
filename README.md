@@ -11,7 +11,7 @@ Jenkinsfile을 GitHub Actions 워크플로로 변환하고, 사람의 승인을 
 
 - [ ] AWS 계정: Bedrock 모델 접근 권한(Sonnet 5.5 global 프로필, Titan v2)과 리전 확인
 - [x] Python 3.14 venv: `uv venv --python 3.14` (`.venv`, 3.14.8)
-- [ ] 의존성 설치 (목록은 CLAUDE.md)
+- [x] 의존성 설치: `uv sync` (목록은 `pyproject.toml`)
 - [ ] `github-mcp-server`와 actionlint 바이너리 다운로드, 최소 권한 GitHub 토큰 발급
 - [ ] Tavily API 키 발급
 - [x] `.env.example`과 `.gitignore` 작성

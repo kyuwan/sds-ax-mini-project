@@ -11,7 +11,7 @@ Jenkins → GitHub Actions 전환 Agent 프로젝트입니다. 서비스 명세�
 - **한 번에 하나**: 한 번에 [TASKS.md](TASKS.md)의 작업 하나만 합니다. 끝나면 TASKS.md에 완료를 표시하고 멈춥니다.
 - **브랜치와 PR**: 작업마다 최신 `main`에서 `task/<작업ID>-<짧은 설명>` 브랜치(예: `task/T01-skeleton`)를 만들어 진행합니다. `main`에 직접 커밋하지 않습니다. 확인을 통과하면 push하고 PR을 엽니다. merge는 사용자가 합니다.
 - **레퍼런스**: 구현 전에 `ref/` 폴더의 코드(로컬 전용, 커밋하지 않음)나 GitHub의 괜찮은 공개 코드를 찾아 참고합니다. 무엇을 참고했는지 사용자에게 알립니다.
-- **의존성**: 사용자의 허락 없이 새 프레임워크나 라이브러리를 들이지 않습니다. 아래 개발 환경의 패키지 목록 밖이면 먼저 묻습니다.
+- **의존성**: 사용자의 허락 없이 새 프레임워크나 라이브러리를 들이지 않습니다. `pyproject.toml`에 없는 패키지면 먼저 묻습니다.
 - **판정은 코드로**: 계산과 규칙 판정(검증, 인용 검사, 라우팅, 이름 규칙, 해시 비교 등)은 LLM이 아니라 파이썬 코드로 합니다. LLM 판정은 코드로 할 수 없는 부분에만 덧붙입니다(예: Guard의 주제 판정, qa 채점).
 
 ## 개발 규칙
@@ -41,8 +41,8 @@ Jenkins → GitHub Actions 전환 Agent 프로젝트입니다. 서비스 명세�
 
 ## 개발 환경
 
-- Python 3.14 venv (`uv venv --python 3.14`), 의존성은 `pyproject.toml`로 관리합니다. 명령은 `uv run`으로 실행합니다(예: `uv run pytest`, `uv run j2a convert ...`).
-  - 주요 패키지 (`pyproject.toml`을 만들면 이 목록은 지웁니다): `langgraph`, `langchain`, `langchain-aws`, `langchain-chroma`, `chromadb`, `langchain-mcp-adapters`, `langgraph-checkpoint-sqlite`, `tavily-python`, `httpx`, `typer`, `streamlit`, `python-dotenv`, `pyyaml`, `pytest`, `ruff`
+- Python 3.14 venv (`uv venv --python 3.14`), 의존성은 [pyproject.toml](pyproject.toml)과 `uv.lock`으로 관리합니다. 설치는 `uv sync`, 명령은 `uv run`으로 실행합니다(예: `uv run pytest`, `uv run j2a convert ...`).
+  - 패키지를 추가할 때는 `uv add`를 쓰고, 목록 밖의 패키지는 먼저 사용자에게 묻습니다.
 - 외부 바이너리: `github-mcp-server`, actionlint (경로는 `.env`)
 - CLI 명령과 사용 예시는 [README.md](README.md)에 있습니다.
 - 커밋하지 않는 것(`.gitignore`): `.env`, `.venv/`, `chroma/`, `logs/`, `checkpoints/`, `eval/results/`, `bin/`, `ref/`
