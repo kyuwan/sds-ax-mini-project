@@ -12,7 +12,6 @@ from j2a.graph.builder import (
     ASK_REPO_MESSAGE,
     NEED_JENKINSFILE_MESSAGE,
     PR_NOT_READY_MESSAGE,
-    QA_NOT_READY_MESSAGE,
     build_graph,
     route_by_intent,
     run_conversion,
@@ -61,7 +60,14 @@ def decision(in_scope=True, intent="qa", repo=None, reason="이유") -> GuardDec
     return GuardDecision(in_scope=in_scope, intent=intent, repo=repo, reason=reason)
 
 
-def run(reply, user_input="질문", jenkinsfile=None, qa_node=None):
+QA_ANSWER = "가짜 QA 답변"
+
+
+def fake_qa_node(state):
+    return {"answer": QA_ANSWER}
+
+
+def run(reply, user_input="질문", jenkinsfile=None, qa_node=fake_qa_node):
     guard = FakeGuardModel(reply)
     converter = StubConverter()
     graph = build_graph(converter_agent=converter, guard_model=guard, qa_node=qa_node)
@@ -117,7 +123,7 @@ def test_qa_goes_to_qa_node():
     final, _, converter = run(decision(True, "qa"), "withCredentials는 어떻게 바꿔?")
 
     assert final["intent"] == "qa"
-    assert final["answer"] == QA_NOT_READY_MESSAGE
+    assert final["answer"] == QA_ANSWER
     assert converter.calls == 0
 
 
@@ -126,7 +132,7 @@ def test_in_scope_refuse_is_routed_to_qa():
     final, _, _ = run(decision(True, "refuse"), "runs-on에 뭘 써?")
 
     assert final["intent"] == "qa"
-    assert final["answer"] == QA_NOT_READY_MESSAGE
+    assert final["answer"] == QA_ANSWER
 
 
 def test_qa_node_can_be_replaced():

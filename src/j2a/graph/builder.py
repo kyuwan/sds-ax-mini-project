@@ -6,7 +6,7 @@ START → 입력 마스킹 → Guard(의도를 미리 정했으면 건너뜀) �
   ├─ pr + 저장소 있음 → 안내(PR 생성은 3단계) → END
   ├─ convert + Jenkinsfile 없음 → 안내(변환 명령을 쓰라) → END
   ├─ convert → Converter ⇄ Validator(최대 3회) → END / 실패 보고서 → END
-  └─ qa → QA 노드 → END (T26에서 QA 에이전트로 바꾼다)
+  └─ qa → QA 에이전트(출처 검사) → END
 
 `j2a convert`처럼 의도가 정해진 요청은 Guard LLM을 부르지 않는다. 라우팅은 모두 코드로 한다.
 """
@@ -17,6 +17,7 @@ from typing import Literal
 from langgraph.graph import END, START, StateGraph
 
 from j2a.graph.agents.converter import build_converter, make_converter_node
+from j2a.graph.agents.qa import make_qa_node
 from j2a.graph.nodes.guard import make_guard_node, refuse_node
 from j2a.graph.nodes.report import failure_report_node
 from j2a.graph.nodes.validator import MAX_ATTEMPTS, validator_node
@@ -53,7 +54,6 @@ PR_NOT_READY_MESSAGE = (
 NEED_JENKINSFILE_MESSAGE = (
     "변환할 Jenkinsfile이 없습니다. `j2a convert <Jenkinsfile>`이나 UI 변환 탭을 쓰세요."
 )
-QA_NOT_READY_MESSAGE = "질의응답은 아직 준비 중입니다."
 
 Route = Literal["guard", "refuse", "ask_repo", "notice", "converter", "qa"]
 
@@ -86,11 +86,6 @@ def notice_node(state: J2AState) -> dict:
     return {"answer": message}
 
 
-def qa_placeholder_node(state: J2AState) -> dict:
-    """QA 자리 노드. T26에서 QA 에이전트로 바꾼다."""
-    return {"answer": QA_NOT_READY_MESSAGE}
-
-
 def route_after_validation(state: J2AState) -> Literal["converter", "failure_report", "__end__"]:
     """검증 결과로 다음 노드를 고른다 (판정은 코드로)."""
     if not state.get("validation_errors"):
@@ -105,7 +100,7 @@ def build_graph(converter_agent=None, guard_model=None, qa_node=None, checkpoint
 
     - converter_agent를 비우면 Bedrock Converter를 쓴다.
     - guard_model을 비우면 Guard가 처음 불릴 때 Bedrock 모델을 만든다.
-    - qa_node를 비우면 자리 노드를 쓴다.
+    - qa_node를 비우면 QA 에이전트 노드를 쓴다. 에이전트는 처음 불릴 때 만든다.
     """
     agent = converter_agent if converter_agent is not None else build_converter()
     routes = {name: name for name in ("refuse", "ask_repo", "notice", "converter", "qa")}
@@ -115,7 +110,7 @@ def build_graph(converter_agent=None, guard_model=None, qa_node=None, checkpoint
     graph.add_node("refuse", refuse_node)
     graph.add_node("ask_repo", ask_repo_node)
     graph.add_node("notice", notice_node)
-    graph.add_node("qa", qa_node or qa_placeholder_node)
+    graph.add_node("qa", qa_node or make_qa_node())
     graph.add_node("converter", make_converter_node(agent))
     graph.add_node("validator", validator_node)
     graph.add_node("failure_report", failure_report_node)
@@ -156,6 +151,7 @@ def initial_state(
         "validation_errors": [],
         "attempts": 0,
         "answer": None,
+        "qa_result": None,
         "review": None,
         "pr_url": None,
     }
