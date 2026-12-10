@@ -183,7 +183,8 @@ Declarative Pipeline 문법을 Actions로 바꾸는 규칙입니다.
 | `options { buildDiscarder(...) }` | 삭제 | 보관 기간은 저장소 설정으로 관리합니다. |
 | `options { retry(n) }` | TODO | Actions에는 job 재시도 문법이 없습니다. |
 | `options { disableConcurrentBuilds() }` | `concurrency: { group: ${{ github.workflow }}-${{ github.ref }}, cancel-in-progress: false }` | |
-| `when { branch 'main' }` | `if: github.ref == 'refs/heads/main'` | |
+| `when { branch '<브랜치>' }` | `if: github.ref == 'refs/heads/<브랜치>'` | `<브랜치>`에는 원본의 브랜치 이름을 그대로 넣습니다. |
+| `when { environment name: '<이름>', value: '<값>' }` | step에 `if: env.<이름> == '<값>'` | job 수준 `if`에서는 `env`를 쓸 수 없으므로 step마다 붙입니다. |
 | `when { expression { ... } }` | `if:` 식으로 바꿉니다. Groovy 식을 그대로 옮길 수 없으면 TODO로 남깁니다. | |
 | `parallel { stage('A') {} stage('B') {} }` | job A와 job B를 따로 만듭니다(`needs` 없음). | 같은 명령을 축만 바꿔 돌린다면 `strategy.matrix`를 씁니다. |
 | `stash` / `unstash` | `actions/upload-artifact@v3` / `actions/download-artifact@v3` + `needs` | |

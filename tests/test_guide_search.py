@@ -57,7 +57,7 @@ def store(emb, tmp_path):
 
 def test_withcredentials_top_hit_is_section_11(store):
     hits = search_guide("withCredentials", store)
-    assert hits[0].start_line == 220
+    assert hits[0].start_line == 221
     assert hits[0].title.startswith("11.")
 
 
@@ -69,7 +69,7 @@ def test_tool_name_and_args(store):
 
 def test_tool_output_has_location_title_and_line_numbers(store):
     out = make_guide_search_tool(store).invoke({"query": "withCredentials"})
-    assert "data/guide/jenkins-to-actions.md:220-" in out
+    assert "data/guide/jenkins-to-actions.md:221-" in out
     assert "11. 자격 증명" in out
     line_239 = next(line for line in out.splitlines() if line.startswith("239: "))
     assert line_239 == f"239: {GUIDE_LINES[238]}"
