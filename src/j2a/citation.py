@@ -1,27 +1,39 @@
-"""출처 인용 검사기 (1) 형식과 줄 확인 (SERVICE.md 6절).
+"""출처 인용 검사기 (SERVICE.md 6절).
 
 Converter가 낸 `citations`를 코드로 검사한다. Chroma를 거치지 않고 파일을 직접 읽는다.
-인용 하나마다 다음을 본다.
 
-1. 형식: `source`가 `파일:줄` 하나인지 (범위·여러 개 금지)
-2. 파일: `Jenkinsfile`(마스킹된 입력) 또는 가이드 폴더에 실제로 있는 md인지.
-   그 밖의 경로는 읽지 않는다 (경로 조작으로 다른 파일을 읽지 못하게).
-3. 줄: 1 이상, 파일 줄 수 이하인지
-4. yml 경로: `yaml_path`가 yml에 있고, 그 위치의 값이 `value`와 같은지
-5. 근거(느슨한 기준): 값의 조각(스칼라, 목록 원소, 여러 줄 문자열의 각 줄) 중 하나라도
-   인용한 줄에 있는지
+(1) 인용 형식과 줄 (`check_citation_lines`)
+  1. 형식: `source`가 `파일:줄` 하나인지 (범위·여러 개 금지)
+  2. 파일: `Jenkinsfile`(마스킹된 입력) 또는 가이드 폴더에 실제로 있는 md인지.
+     그 밖의 경로는 읽지 않는다 (경로 조작으로 다른 파일을 읽지 못하게).
+  3. 줄: 1 이상, 파일 줄 수 이하인지
+  4. yml 경로: `yaml_path`가 yml에 있고, 그 위치의 값이 `value`와 같은지
+  5. 근거(느슨한 기준, 경로 단위): 같은 경로의 인용 줄 중 하나라도 값의 조각(스칼라, 목록 원소,
+     여러 줄 문자열의 각 줄) 하나를 담고 있으면 통과. 한 인용은 출처를, 다른 인용은 근거를
+     보일 수 있다. `secrets.*` 값은 이름 규칙(아래)으로 판정하므로 근거 검사를 하지 않는다.
 
-필드별 규칙(`runs-on`은 가이드만, `uses`는 allowlist 일치, 예외, 인용 누락)은 T18에서 붙인다.
+(2) 필드별 규칙 (`check_field_rules`, SERVICE.md 6.1절)
+  - 예외: `${{ github.* }}`, `${{ secrets.GITHUB_TOKEN }}` 식으로만 된 값, 최상위 `name`
+  - 인용 누락: 예외가 아닌 yml 값은 모두 인용이 있어야 한다.
+    스칼라 목록은 목록 경로 인용으로 충분하다.
+  - `secrets.*`: 가이드 인용이 하나 이상 있고, 이름이 공용 secret이거나 Jenkinsfile
+    `credentialsId`를 가이드 11절 규칙대로 바꾼 것이어야 한다.
+  - `runs-on`: 가이드 인용이 하나 이상 있어야 한다. Jenkinsfile 인용은 근거로 세지 않는다.
+  - `uses`: `actions_allowlist.yaml`의 값과 글자 그대로 같아야 한다.
+  - `run`: 인용이 있으면 된다.
+  - 그 밖: Jenkinsfile 인용이 있거나, 가이드의 "기본값" 줄을 인용해야 한다.
 """
 
 import re
 from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import yaml
 
 from j2a.graph.state import ConvertResult
+from j2a.rag.allowlist import ALLOWLIST_PATH, load_allowlist
 
 JENKINSFILE_SOURCE = "Jenkinsfile"  # Jenkinsfile 인용에 쓰는 파일 이름 (`Jenkinsfile:줄`)
 GUIDE_DIR = Path("data/guide")
@@ -31,8 +43,19 @@ _SOURCE = re.compile(r"^(?P<file>\S+):(?P<line>\d+)$")
 _PATH = re.compile(r"^[^.\[\]]+(?:\[\d+\])*(?:\.[^.\[\]]+(?:\[\d+\])*)*$")
 _PATH_TOKEN = re.compile(r"([^.\[\]]+)|\[(\d+)\]")
 _EXPR = re.compile(r"\$\{\{\s*(.+?)\s*\}\}")
+_SECRET_EXPR = re.compile(r"\$\{\{\s*secrets\.([A-Za-z0-9_]+)\s*\}\}")
+_EXEMPT_EXPR = re.compile(r"\$\{\{\s*(?:github\.[^}]*?|secrets\.GITHUB_TOKEN)\s*\}\}")
+_CREDENTIAL_ID = re.compile(r"""(?:credentialsId\s*:\s*|credentials\(\s*)['"]([^'"]+)['"]""")
+_DEFAULT_BULLET = re.compile(r"^(\s*)[-*]\s+\*\*기본값\*\*")
+_TABLE_SECRET = re.compile(r"`([A-Z0-9_]+)`")
 _QUOTES = str.maketrans("", "", "'\"`")
 _BOOL_TAG = "tag:yaml.org,2002:bool"
+_NULL_TEXTS = {"", "null", "~"}
+
+GITHUB_TOKEN = "GITHUB_TOKEN"
+COMMON_SECRET_HEADING = "공용 secret"
+DEFAULT_KEYWORD = "기본값"
+SECRET_SUFFIXES = ("", "_USERNAME", "_PASSWORD", "_B64", "_USR", "_PSW")
 
 
 class _WorkflowLoader(yaml.SafeLoader):
@@ -54,6 +77,9 @@ _WorkflowLoader.add_implicit_resolver(
 def load_workflow(text: str) -> Any:
     """워크플로 yml을 읽는다. `on`은 문자열 키로 남는다."""
     return yaml.load(text, Loader=_WorkflowLoader)  # noqa: S506 - SafeLoader 하위 클래스
+
+
+# --- 값 다루기 ---------------------------------------------------------------
 
 
 def _norm(text: str) -> str:
@@ -78,10 +104,24 @@ def _leaves(value: Any) -> Iterator[Any]:
         yield value
 
 
+def _has_secret(value: Any) -> bool:
+    return isinstance(value, str) and bool(_SECRET_EXPR.search(value))
+
+
+def _is_exempt_value(value: Any) -> bool:
+    """`${{ github.* }}`·`${{ secrets.GITHUB_TOKEN }}` 식과 구두점만 있는 값."""
+    if not isinstance(value, str) or not _EXEMPT_EXPR.search(value):
+        return False
+    rest = _EXEMPT_EXPR.sub("", value)
+    return not re.search(r"\w", rest)
+
+
 def _pieces(value: Any) -> list[str]:
-    """근거 비교에 쓰는 조각. `${{ secrets.X }}`는 `secrets.X`와 `X`도 조각으로 넣는다."""
+    """근거 비교에 쓰는 조각. secret이 든 값과 예외 값은 근거 검사에서 뺀다."""
     pieces: list[str] = []
     for leaf in _leaves(value):
+        if _has_secret(leaf) or _is_exempt_value(leaf):
+            continue
         for line in _text(leaf).splitlines():
             if piece := _norm(line):
                 pieces.append(piece)
@@ -108,12 +148,43 @@ def resolve_path(doc: Any, path: str) -> tuple[bool, Any]:
 
 
 def _same_value(node: Any, value: str) -> bool:
+    if node is None:
+        return _norm(value) in _NULL_TEXTS
     if not isinstance(node, (Mapping, list)):
         return _norm(_text(node)) == _norm(value)
     try:
         return load_workflow(value) == node
     except yaml.YAMLError:
         return False
+
+
+@dataclass(frozen=True)
+class _Leaf:
+    path: str
+    value: Any
+    field: str | None  # 가장 가까운 매핑 키 (목록 원소면 목록의 키)
+    list_path: str | None  # 스칼라 목록의 원소면 그 목록 경로
+
+
+def _is_scalar_list(value: Any) -> bool:
+    return isinstance(value, list) and all(not isinstance(v, (Mapping, list)) for v in value)
+
+
+def _walk(
+    node: Any, path: str = "", field: str | None = None, list_path: str | None = None
+) -> Iterator[_Leaf]:
+    if isinstance(node, Mapping) and node:
+        for key, value in node.items():
+            yield from _walk(value, f"{path}.{key}" if path else str(key), str(key))
+    elif isinstance(node, list) and node:
+        owner = path if _is_scalar_list(node) else None
+        for i, value in enumerate(node):
+            yield from _walk(value, f"{path}[{i}]", field, owner)
+    elif path:
+        yield _Leaf(path, node, field, list_path)
+
+
+# --- 인용 가능한 파일 ---------------------------------------------------------
 
 
 def load_sources(
@@ -127,30 +198,186 @@ def load_sources(
     return sources
 
 
+def default_lines(lines: list[str]) -> set[int]:
+    """가이드의 "기본값" 줄 번호(1부터).
+
+    `기본값`이 있는 줄과, `- **기본값**` 항목 아래에 들여 쓴 줄(예: 15절 yaml 블록)이다.
+    """
+    result: set[int] = set()
+    for i, line in enumerate(lines):
+        if DEFAULT_KEYWORD not in line:
+            continue
+        result.add(i + 1)
+        if m := _DEFAULT_BULLET.match(line):
+            indent = len(m.group(1))
+            for j in range(i + 1, len(lines)):
+                nxt = lines[j]
+                if nxt.strip() and len(nxt) - len(nxt.lstrip()) <= indent:
+                    break
+                result.add(j + 1)
+    return result
+
+
+def common_secrets(guide_lines: list[str]) -> set[str]:
+    """가이드의 "공용 secret" 절 표 첫 열에 있는 secret 이름."""
+    names: set[str] = set()
+    inside = False
+    for line in guide_lines:
+        if line.startswith("#"):
+            inside = COMMON_SECRET_HEADING in line
+            continue
+        if inside and line.strip().startswith("|"):
+            first_cell = line.strip().strip("|").split("|")[0]
+            names.update(_TABLE_SECRET.findall(first_cell))
+    return names
+
+
+def derived_secrets(jenkinsfile: str) -> set[str]:
+    """Jenkinsfile `credentialsId`를 가이드 11절 이름 규칙대로 바꾼 secret 이름(접미사 포함)."""
+    names: set[str] = set()
+    for cred_id in _CREDENTIAL_ID.findall(jenkinsfile):
+        base = re.sub(r"[-.]", "_", cred_id).upper()
+        names.update(base + suffix for suffix in SECRET_SUFFIXES)
+    return names
+
+
+# --- (1) 인용 형식과 줄 -------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _Cited:
+    yaml_path: str
+    source: str
+    file: str
+    line: int
+
+
 def _check_one(
     yaml_path: str, value: str, source: str, doc: Any, sources: dict[str, list[str]]
-) -> str | None:
+) -> tuple[str | None, _Cited | None]:
     where = f"{yaml_path}: {source}"
     m = _SOURCE.match(source.strip())
     if not m:
-        return f"{where} - 인용은 `파일:줄` 하나여야 합니다 (범위나 여러 줄 금지)."
+        return f"{where} - 인용은 `파일:줄` 하나여야 합니다 (범위나 여러 줄 금지).", None
     file, line_no = m.group("file"), int(m.group("line"))
     lines = sources.get(file)
     if lines is None:
         allowed = ", ".join(sources)
-        return f"{where} - 인용할 수 없는 파일입니다. 인용할 수 있는 파일: {allowed}"
+        return f"{where} - 인용할 수 없는 파일입니다. 인용할 수 있는 파일: {allowed}", None
     if not 1 <= line_no <= len(lines):
-        return f"{where} - 없는 줄입니다. {file}은 {len(lines)}줄까지 있습니다."
+        return f"{where} - 없는 줄입니다. {file}은 {len(lines)}줄까지 있습니다.", None
     found, node = resolve_path(doc, yaml_path)
     if not found:
-        return f"{where} - yml에 `{yaml_path}` 경로가 없습니다 (배열 번호는 0부터)."
+        return f"{where} - yml에 `{yaml_path}` 경로가 없습니다 (배열 번호는 0부터).", None
     if not _same_value(node, value):
-        return f"{where} - 인용한 값 '{value}'이 yml의 값과 다릅니다."
-    pieces = _pieces(node)
-    cited = _norm(lines[line_no - 1])
-    if pieces and not any(piece in cited for piece in pieces):
-        return f"{where} - 인용한 줄에 값의 근거가 없습니다. 값이 나오는 줄을 인용하세요."
-    return None
+        return f"{where} - 인용한 값 '{value}'이 yml의 값과 다릅니다.", None
+    return None, _Cited(yaml_path, source.strip(), file, line_no)
+
+
+def _collect(
+    result: ConvertResult, doc: Any, sources: dict[str, list[str]]
+) -> tuple[list[str], list[_Cited]]:
+    errors: list[str] = []
+    cited: list[_Cited] = []
+    for c in result.citations:
+        error, ok = _check_one(c.yaml_path, c.value, c.source, doc, sources)
+        if error:
+            errors.append(error)
+        if ok:
+            cited.append(ok)
+    # 근거는 경로 단위로 본다: 같은 경로의 인용 줄 중 하나라도 값의 조각을 담고 있으면 통과
+    by_path: dict[str, list[_Cited]] = {}
+    for c in cited:
+        by_path.setdefault(c.yaml_path, []).append(c)
+    for path, group in by_path.items():
+        pieces = _pieces(resolve_path(doc, path)[1])
+        lines = [_norm(sources[c.file][c.line - 1]) for c in group]
+        if pieces and not any(p in line for p in pieces for line in lines):
+            srcs = ", ".join(c.source for c in group)
+            errors.append(
+                f"{path}: {srcs} - 인용한 줄에 값의 근거가 없습니다. 값이 나오는 줄을 인용하세요."
+            )
+    return errors, cited
+
+
+# --- (2) 필드별 규칙 ----------------------------------------------------------
+
+
+def _field_errors(
+    leaf: _Leaf,
+    cites: list[_Cited],
+    sources: dict[str, list[str]],
+    defaults: dict[str, set[int]],
+    allowed_uses: set[str],
+    allowed_secrets: set[str],
+) -> list[str]:
+    path = leaf.path
+    guide = [c for c in cites if c.file != JENKINSFILE_SOURCE]
+    from_jenkinsfile = any(c.file == JENKINSFILE_SOURCE for c in cites)
+
+    if _has_secret(leaf.value):
+        errors = []
+        if not guide:
+            errors.append(
+                f"{path}: secret 참조는 사내 가이드 줄(11절 이름 규칙)을 인용해야 합니다."
+            )
+        for name in _SECRET_EXPR.findall(leaf.value):
+            if name != GITHUB_TOKEN and name not in allowed_secrets:
+                errors.append(
+                    f"{path}: secret 이름 '{name}'은 가이드 공용 secret도 아니고 Jenkinsfile "
+                    "credentialsId를 11절 규칙(대문자, `-`·`.` → `_`)대로 바꾼 이름도 아닙니다."
+                )
+        return errors
+    if leaf.field == "runs-on":
+        if not guide:
+            return [
+                f"{path}: `runs-on`은 사내 가이드 줄을 인용해야 합니다 "
+                "(Jenkinsfile 줄은 근거로 세지 않습니다)."
+            ]
+        return []
+    if leaf.field == "uses":
+        if leaf.value not in allowed_uses:
+            return [
+                f"{path}: `uses` 값 '{leaf.value}'은 Action allowlist에 없습니다. "
+                "`list_allowed_actions` 목록의 값만 글자 그대로 쓰세요."
+            ]
+        return []
+    if leaf.field == "run" or from_jenkinsfile:
+        return []
+    if not any(c.line in defaults.get(c.file, set()) for c in guide):
+        return [
+            f'{path}: Jenkinsfile에 없는 값은 가이드에 "기본값"으로 적힌 것만 쓸 수 있습니다. '
+            "값이 나온 Jenkinsfile 줄이나 가이드의 기본값 줄을 인용하세요."
+        ]
+    return []
+
+
+def check_field_rules(
+    doc: Any,
+    cited: list[_Cited],
+    sources: dict[str, list[str]],
+    allowed_uses: set[str],
+    allowed_secrets: set[str],
+) -> list[str]:
+    """yml 값마다 인용 누락과 필드별 허용 출처를 검사한다 (SERVICE.md 6.1절)."""
+    by_path: dict[str, list[_Cited]] = {}
+    for c in cited:
+        by_path.setdefault(c.yaml_path, []).append(c)
+    defaults = {f: default_lines(lines) for f, lines in sources.items() if f != JENKINSFILE_SOURCE}
+
+    errors: list[str] = []
+    for leaf in _walk(doc):
+        if leaf.path == "name" or _is_exempt_value(leaf.value):
+            continue
+        cites = by_path.get(leaf.path, []) + by_path.get(leaf.list_path or "", [])
+        if not cites:
+            errors.append(f"{leaf.path}: 인용이 없습니다. 이 값의 근거 `파일:줄`을 인용하세요.")
+            continue
+        errors.extend(_field_errors(leaf, cites, sources, defaults, allowed_uses, allowed_secrets))
+    return errors
+
+
+# --- 진입점 -------------------------------------------------------------------
 
 
 def check_citations(
@@ -158,8 +385,9 @@ def check_citations(
     jenkinsfile: str,
     guide_dir: Path = GUIDE_DIR,
     root: Path = Path("."),
+    allowlist_path: Path = ALLOWLIST_PATH,
 ) -> list[str]:
-    """인용을 검사해 오류 목록을 돌려준다. 비어 있으면 통과.
+    """인용 형식·줄·근거와 필드별 규칙을 검사해 오류 목록을 돌려준다. 비어 있으면 통과.
 
     `jenkinsfile`은 Converter가 본 것과 같은 마스킹된 텍스트여야 줄 번호와 값이 맞는다.
     """
@@ -168,8 +396,24 @@ def check_citations(
     except yaml.YAMLError:
         return ["yml을 파싱할 수 없어 인용을 검사하지 못했습니다."]
     sources = load_sources(jenkinsfile, guide_dir, root)
-    errors = []
-    for c in result.citations:
-        if error := _check_one(c.yaml_path, c.value, c.source, doc, sources):
-            errors.append(error)
+    errors, cited = _collect(result, doc, sources)
+
+    allowed_uses = {a["uses"] for a in load_allowlist(allowlist_path)["actions"]}
+    guide_lines = [line for f, ls in sources.items() if f != JENKINSFILE_SOURCE for line in ls]
+    allowed_secrets = common_secrets(guide_lines) | derived_secrets(jenkinsfile)
+    errors += check_field_rules(doc, cited, sources, allowed_uses, allowed_secrets)
     return errors
+
+
+def check_citation_lines(
+    result: ConvertResult,
+    jenkinsfile: str,
+    guide_dir: Path = GUIDE_DIR,
+    root: Path = Path("."),
+) -> list[str]:
+    """(1) 인용 형식·줄·근거만 검사한다 (필드별 규칙 제외)."""
+    try:
+        doc = load_workflow(result.workflow_yaml)
+    except yaml.YAMLError:
+        return ["yml을 파싱할 수 없어 인용을 검사하지 못했습니다."]
+    return _collect(result, doc, load_sources(jenkinsfile, guide_dir, root))[0]
