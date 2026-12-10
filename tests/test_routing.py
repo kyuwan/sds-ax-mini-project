@@ -11,7 +11,7 @@ from j2a.graph import builder
 from j2a.graph.builder import (
     ASK_REPO_MESSAGE,
     NEED_JENKINSFILE_MESSAGE,
-    PR_NOT_READY_MESSAGE,
+    PR_USE_COMMAND_MESSAGE,
     build_graph,
     route_by_intent,
     run_conversion,
@@ -100,7 +100,7 @@ def test_pr_with_repo_is_not_supported_yet():
     )
 
     assert final["repo"] == "octo/app"
-    assert final["answer"] == PR_NOT_READY_MESSAGE
+    assert final["answer"] == PR_USE_COMMAND_MESSAGE
     assert converter.calls == 0
 
 

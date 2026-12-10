@@ -40,8 +40,8 @@
 - **PR을 만들기 전에 반드시 사람의 승인을 받습니다(휴먼 인 더 루프).** 승인 전에는 GitHub에 아무것도 쓰지 않습니다.
   - **승인 화면**: 저장소와 base 브랜치(`--base`, 기본값 `main`), 새 브랜치 이름과 파일 경로, yml 전체, 변환 보고서, PR 제목·본문 미리보기(마스킹 적용)
   - **승인**: PR을 생성합니다.
-  - **수정**: yml이나 PR 제목·본문을 고칩니다. 고친 yml은 Validator를 다시 통과한 뒤 다시 승인받습니다. 검증에 실패하면 오류를 붙여 승인 화면으로 돌려보내고 사람이 다시 고칩니다. Converter는 개입하지 않고, 3회 시도 제한에도 세지 않습니다.
-  - **거부**: GitHub에 쓰지 않고 끝냅니다. yml과 보고서는 로컬에 남깁니다.
+  - **수정**: yml이나 PR 제목·본문을 고칩니다. 고친 yml은 수정 검증(actionlint, `uses` allowlist, `secrets.*` 이름 규칙)을 통과한 뒤 다시 승인받습니다. 사람이 바꾼 값은 출처 근거 검사에서 빼고 변환 보고서와 PR 본문에 "사람이 수정한 값"으로 표시합니다(6.1절). 검증에 실패하면 오류를 붙여 승인 화면으로 돌려보내고 사람이 다시 고칩니다. Converter는 개입하지 않고, 3회 시도 제한에도 세지 않습니다.
+  - **거부**: GitHub에 쓰지 않고 끝냅니다. yml과 보고서는 로컬(`history/`, `-o`를 주면 그 경로에도)에 남깁니다.
   - 자동 승인은 없습니다. 승인 대기 상태는 저장되어 나중에 이어서 진행할 수 있습니다(CLI `j2a resume <request_id>`, UI 승인 대기 탭).
 - **승인 후 순서**: 브랜치 생성 → `.github/workflows/<name>.yml` 커밋 → PR 생성(본문에 변환 보고서). 기본 브랜치에 직접 커밋하지 않고, 자동 merge도 하지 않습니다.
 - **이름 규칙**
@@ -166,7 +166,7 @@ START → [입력 마스킹] → [Guard] 주제·의도 판정
   │     ├─ 통과 + convert → yml + 보고서 → END
   │     └─ 통과 + pr → [Human Review] ⏸ interrupt
   │           ├─ 승인 → [PR Publisher] → PR 링크 → END
-  │           ├─ 수정 → [Validator] → [Human Review] (실패해도 오류를 붙여 Human Review로)
+  │           ├─ 수정 → [수정 검증] → [Human Review] (실패해도 오류를 붙여 Human Review로)
   │           └─ 거부 → yml + 보고서 로컬 저장 → END
   └─ qa → (QA Agent) → 출처가 달린 답변 → END
 
@@ -237,6 +237,7 @@ yml의 각 값에는 아래 출처가 있어야 하며, 인용 검사기가 자�
 | `run` | 그 명령이 있는 Jenkinsfile/SL 줄. 명령을 변환했다면 가이드의 변환 규칙 줄. 명령 한 줄이 인용 줄에 그대로 있거나, 명령의 단어(영문·숫자·`_`)가 모두 인용한 줄들 어딘가에 있으면 근거로 인정합니다. 지우기·순서 바꾸기·가이드 규칙으로 바꾸기는 되고, 어느 인용 줄에도 없는 단어를 넣으면 안 됩니다. |
 | 그 밖의 필드 (`on`, `if`, `env`, `with`, `timeout-minutes`, `container`, `concurrency` 등) | Jenkinsfile 줄이나 가이드 규칙 줄을 하나 이상 인용합니다. 원본에 없는 값은 가이드에 "기본값"으로 적힌 것(예: 트리거 기본값)만 쓸 수 있습니다. 가이드 규칙에 `<자리표시자>`(예: `refs/heads/<브랜치>`)가 있으면, 그 자리에 인용한 원본 줄의 값을 넣은 것만 근거로 인정합니다. `&&`·`\|\|`로 이은 조건은 부분마다 근거가 있어야 합니다. |
 | `GITHUB_TOKEN`, `github.*` | 검사기에 고정된 예외입니다. |
+| 승인 화면에서 사람이 고친 값 | 출처 근거 검사의 예외입니다. 결정자가 출처이며, 보고서와 PR 본문에 "사람이 수정한 값"으로 표시합니다. `uses` allowlist와 `secrets.*` 이름 규칙은 그대로 적용합니다(3.2절). |
 
 ### 6.2 인용 형식
 
@@ -319,5 +320,5 @@ yml의 각 값에는 아래 출처가 있어야 하며, 인용 검사기가 자�
 |---|---|---|
 | **1. 골격·보안·RAG·변환** | 설정, 마스킹, 로깅, chunker, `j2a index`와 해시 검사, Converter ⇄ Validator 경로(의도는 CLI 명령으로 정하고 Guard는 2단계에서), `j2a convert <Jenkinsfile> [--lib <디렉터리>] [-o out.yml]` | Sonnet 5.5에서 Converter 구조화 출력이 동작(`tool_choice` 제약 확인), `j2a index` → `j2a convert` 결과가 actionlint 통과, 인용이 가이드 실제 줄과 일치, `logs/`에 비밀값 없음(grep) |
 | **2. Guard·질의응답·UI** | Guard를 진입점으로 연결, QA Agent, `j2a ask "질문"`, UI 변환·질문하기·변환 기록 탭, UI 다시 색인 버튼 | 범위 밖 질문 거부, withCredentials 답변에 가이드 출처, UI와 CLI 결과 동일, 변환 탭 줄별 출처 표시, sec-001 입력 시 화면에 비밀값 없음 |
-| **3. GitHub MCP·HITL·PR** | MCP 연결과 allowlist 필터, Human Review와 SqliteSaver, `j2a pr <Jenkinsfile> --repo owner/repo [--base main] [--name ci]`, `j2a resume <request_id>`, UI PR 생성·승인 대기 탭 | 테스트 저장소에 PR 생성. mock MCP로 승인 전 쓰기 0회, 거부 시 GitHub 호출 없음, 수정 yml의 Validator 재통과, 승인 후 yml 변경 시 중단, 재시작 후 `j2a resume`과 UI 새로 고침 후 이어서 승인, allowlist 밖 tool 미등록 |
+| **3. GitHub MCP·HITL·PR** | MCP 연결과 allowlist 필터, Human Review와 SqliteSaver, `j2a pr <Jenkinsfile> --repo owner/repo [--base main] [--name ci]`, `j2a resume <request_id>`, UI PR 생성·승인 대기 탭 | 테스트 저장소에 PR 생성. mock MCP로 승인 전 쓰기 0회, 거부 시 GitHub 호출 없음, 수정 yml의 수정 검증 재통과, 승인 후 yml 변경 시 중단, 재시작 후 `j2a resume`과 UI 새로 고침 후 이어서 승인, allowlist 밖 tool 미등록 |
 | **4. 평가** | `j2a eval` (8절), RAG recall@3 측정 (5.2절) | 유형별 통과율 리포트 출력 |

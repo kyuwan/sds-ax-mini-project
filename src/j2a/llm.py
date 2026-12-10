@@ -4,6 +4,7 @@
 Sonnet 5.5는 adaptive thinking이 항상 켜져 있어 temperature를 넘기지 않는다(SERVICE.md 4.1절).
 """
 
+from botocore.config import Config
 from langchain_aws import BedrockEmbeddings, ChatBedrockConverse
 
 from j2a.config import Settings, load_settings
@@ -11,6 +12,11 @@ from j2a.config import Settings, load_settings
 # 구조화 출력 방식. scripts/check_structured_output.py로 확인한 방식이며 CLAUDE.md에 기록한다.
 # Guard와 Converter는 이 상수만 쓴다.
 STRUCTURED_OUTPUT_METHOD = "json_schema"
+
+# Bedrock 응답 읽기 타임아웃(초). boto 기본값 60초는 긴 변환 응답(thinking + 구조화 출력)을
+# 받기 전에 끊긴다. 타임아웃이면 boto가 같은 요청을 다시 보내므로 재시도는 1회만 둔다.
+READ_TIMEOUT_SECONDS = 300
+BOTO_CONFIG = Config(read_timeout=READ_TIMEOUT_SECONDS, retries={"max_attempts": 2})
 
 # 임베딩 차원. 바꾸면 전부 다시 색인해야 한다 (SERVICE.md 5.2절).
 EMBEDDING_DIMENSIONS = 1024
@@ -27,6 +33,10 @@ def get_chat_model(settings: Settings | None = None) -> ChatBedrockConverse:
         aws_secret_access_key=settings.aws_secret_access_key,
         aws_session_token=settings.aws_session_token,
         reasoning_effort=settings.bedrock_reasoning_effort,
+        # 지정하지 않으면 Bedrock 기본값(4096)이 적용돼, 긴 Jenkinsfile에서 thinking이
+        # 한도를 다 쓰고 구조화 출력이 비는 일이 생긴다.
+        max_tokens=settings.bedrock_max_tokens,
+        config=BOTO_CONFIG,
     )
 
 

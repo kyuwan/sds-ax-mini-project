@@ -57,14 +57,9 @@ def fake_server(monkeypatch):
     state["results"] = {}
 
     @asynccontextmanager
-    async def create_session(connection, **_):
+    async def open_session(connection):
         state["connections"].append(connection)
-
-        class Session:
-            async def initialize(self):
-                return None
-
-        yield Session()
+        yield object()
 
     async def load_tools(session, **_):
         return [
@@ -72,7 +67,7 @@ def fake_server(monkeypatch):
             for n in state["names"]
         ]
 
-    monkeypatch.setattr(github_mcp, "create_session", create_session)
+    monkeypatch.setattr(github_mcp, "open_session", open_session)
     monkeypatch.setattr(github_mcp, "load_mcp_tools", load_tools)
     return state
 
@@ -181,3 +176,15 @@ def test_call_fails_when_server_did_not_register_tool(fake_server):
     client = GitHubMCP(REVIEW_READ_TOOLS, make_settings())
     with pytest.raises(GitHubToolError, match="등록되지 않은"):
         client.call("list_branches", {"owner": "o", "repo": "r"})
+
+
+def test_call_error_unwraps_exception_group(fake_server, monkeypatch):
+    async def failing(self, name, args):
+        raise ExceptionGroup(
+            "unhandled errors in a TaskGroup", [RuntimeError("file does not exist")]
+        )
+
+    monkeypatch.setattr(GitHubMCP, "_call", failing)
+    client = GitHubMCP(REVIEW_READ_TOOLS, make_settings())
+    with pytest.raises(GitHubToolError, match="file does not exist"):
+        client.call("get_file_contents", {"owner": "o", "repo": "r", "path": "x"})

@@ -33,14 +33,23 @@ YAML_TABLE_CSS = """
 <style>
 .j2a-yml-wrap { background: #fff; border: 1px solid #D5DBE4; border-radius: 4px;
   padding: 0.5rem 0; overflow-x: auto; }
-.j2a-yml { border-collapse: collapse; width: 100%; font-family: ui-monospace, monospace;
-  font-size: 0.82rem; }
-.j2a-yml td { padding: 0 0.6rem; vertical-align: top; border: none; }
-.j2a-yml td.no { color: #98A2B3; text-align: right; user-select: none; width: 2.5rem;
-  border-right: 1px solid #E4E8EF; }
-.j2a-yml td.code { white-space: pre; color: #1C2430; }
-.j2a-yml td.src { color: #1A7F37; white-space: nowrap; font-size: 0.75rem; }
-.j2a-yml tr:hover { background: #EEF3FB; }
+/* 근거 칸이 긴 yml 줄에 밀려 화면 밖으로 나가지 않게 칸 너비를 고정하고 코드는 줄바꿈한다 */
+.j2a-yml { border-collapse: collapse; width: 100%; table-layout: fixed;
+  font-family: ui-monospace, monospace; font-size: 0.82rem; }
+.j2a-yml th { position: sticky; top: 0; background: #F4F6FA; color: #5B6575; font-weight: 600;
+  font-size: 0.75rem; text-align: left; padding: 0.25rem 0.6rem;
+  border-bottom: 1px solid #D5DBE4; }
+.j2a-yml th.no, .j2a-yml td.no { width: 2.8rem; text-align: right; }
+.j2a-yml th.src, .j2a-yml td.src { width: 15rem; }
+.j2a-yml td { padding: 0.05rem 0.6rem; vertical-align: top; border: none; }
+.j2a-yml td.no { color: #98A2B3; user-select: none; border-right: 1px solid #E4E8EF; }
+.j2a-yml td.code { white-space: pre-wrap; overflow-wrap: anywhere; color: #1C2430; }
+.j2a-yml td.src { border-left: 1px solid #E4E8EF; font-size: 0.72rem; line-height: 1.5; }
+.j2a-yml .cite { display: inline-block; color: #1A7F37; background: #E9F6EC;
+  border: 1px solid #B7E1C1; border-radius: 3px; padding: 0 0.3rem;
+  margin: 0.05rem 0.2rem 0.05rem 0;
+  overflow-wrap: anywhere; }
+.j2a-yml tr:hover td { background: #EEF3FB; }
 </style>
 """
 HEADER_CSS = """
@@ -108,18 +117,30 @@ def run_convert(
     }
 
 
+def _cite_badge(source: str) -> str:
+    text = html.escape(mask(source))
+    return f'<span class="cite">{text}</span>'
+
+
 def yaml_table(yml: str, citations) -> tuple[str, list]:
-    """yml 줄마다 출처를 붙인 HTML 표. (HTML, 줄을 찾지 못한 인용)."""
+    """yml 줄마다 출처를 붙인 HTML 표. (HTML, 줄을 찾지 못한 인용).
+
+    근거는 줄 오른쪽 칸에 초록 배지(`파일:줄`)로 하나씩 보인다.
+    """
     rows, unplaced = annotate(yml, citations)
+    head = '<tr><th class="no">줄</th><th>yml</th><th class="src">근거 (파일:줄)</th></tr>'
     body = "".join(
         "<tr>"
         f'<td class="no">{row.number}</td>'
         f'<td class="code">{html.escape(mask(row.text)) or "&nbsp;"}</td>'
-        f'<td class="src">{"<br>".join(html.escape(mask(s)) for s in row.sources)}</td>'
+        f'<td class="src">{"".join(_cite_badge(s) for s in row.sources)}</td>'
         "</tr>"
         for row in rows
     )
-    table = f'<div class="j2a-yml-wrap"><table class="j2a-yml">{body}</table></div>'
+    table = (
+        f'<div class="j2a-yml-wrap"><table class="j2a-yml">'
+        f"<thead>{head}</thead><tbody>{body}</tbody></table></div>"
+    )
     return YAML_TABLE_CSS + table, unplaced
 
 
@@ -130,7 +151,7 @@ def show_convert_result(out: dict, key: str = "convert") -> None:
     else:
         st.error("검증을 3회 시도했지만 통과하지 못했습니다. 이 결과는 PR로 만들 수 없습니다.")
 
-    left, right = st.columns(2)
+    left, right = st.columns([2, 3])  # yml 표(근거 칸 포함)에 더 넓은 자리를 준다
     with left:
         st.subheader("원본 Jenkinsfile")
         st.code(out["jenkinsfile"], language="groovy", line_numbers=True)
@@ -139,7 +160,7 @@ def show_convert_result(out: dict, key: str = "convert") -> None:
         if out["yaml"] is None:
             st.info("yml이 없습니다.")
         else:
-            st.caption("오른쪽 초록색 글자는 그 줄의 근거(`파일:줄`)입니다.")
+            st.caption("각 줄 오른쪽 '근거' 칸의 초록 배지가 그 줄의 출처(`파일:줄`)입니다.")
             table, unplaced = yaml_table(out["yaml"], out["citations"])
             st.html(table)
             if unplaced:

@@ -37,7 +37,7 @@ from typing import Any
 
 import yaml
 
-from j2a.graph.state import ConvertResult
+from j2a.graph.state import Citation, ConvertResult
 from j2a.rag.allowlist import ALLOWLIST_PATH, load_allowlist
 
 JENKINSFILE_SOURCE = "Jenkinsfile"  # Jenkinsfile 인용에 쓰는 파일 이름 (`Jenkinsfile:줄`)
@@ -529,15 +529,80 @@ def check_citations(
         return ["yml을 파싱할 수 없어 인용을 검사하지 못했습니다."]
     lib = dict(shared_lib or {})
     sources = load_sources(jenkinsfile, guide_dir, root, lib)
-    origin = frozenset({JENKINSFILE_SOURCE, *lib})
+    origin, allowed_uses, allowed_secrets = _rule_inputs(jenkinsfile, lib, sources, allowlist_path)
     errors, cited = _collect(result, doc, sources, origin)
+    errors += check_field_rules(doc, cited, sources, allowed_uses, allowed_secrets, origin)
+    return errors
 
+
+def _rule_inputs(
+    jenkinsfile: str,
+    lib: Mapping[str, str],
+    sources: dict[str, list[str]],
+    allowlist_path: Path,
+) -> tuple[frozenset[str], set[str], set[str]]:
+    """원본 파일 목록, 허용 `uses`, 허용 secret 이름."""
+    origin = frozenset({JENKINSFILE_SOURCE, *lib})
     allowed_uses = {a["uses"] for a in load_allowlist(allowlist_path)["actions"]}
     guide_lines = [line for f, ls in sources.items() if f not in origin for line in ls]
     origin_text = "\n".join([jenkinsfile, *lib.values()])
     allowed_secrets = common_secrets(guide_lines) | derived_secrets(origin_text)
-    errors += check_field_rules(doc, cited, sources, allowed_uses, allowed_secrets, origin)
-    return errors
+    return origin, allowed_uses, allowed_secrets
+
+
+def check_edited_workflow(
+    result: ConvertResult,
+    jenkinsfile: str,
+    guide_dir: Path = GUIDE_DIR,
+    root: Path = Path("."),
+    allowlist_path: Path = ALLOWLIST_PATH,
+    shared_lib: Mapping[str, str] | None = None,
+) -> tuple[list[str], list[Citation], list[str]]:
+    """사람이 승인 화면에서 고친 yml의 수정 검증 (SERVICE.md 3.2·6.1절).
+
+    `result.workflow_yaml`은 고친 yml, `result.citations`는 그 전의 인용이다.
+    - `uses`는 allowlist와 글자 그대로 같아야 하고, `secrets.*` 이름은 규칙을 따라야 한다.
+    - 출처 근거 검사는 하지 않는다. 경로와 값이 그대로인 인용만 남기고, 인용이 없는 값의
+      경로는 "사람이 수정한 값"으로 돌려준다. actionlint는 호출하는 쪽이 따로 돌린다.
+    돌려주는 값: (오류, 남은 인용, 사람이 수정한 경로)
+    """
+    try:
+        doc = load_workflow(result.workflow_yaml)
+    except yaml.YAMLError:
+        return ["yml을 파싱할 수 없습니다."], [], []
+    if not isinstance(doc, Mapping):
+        return ["yml 최상위가 매핑이 아닙니다."], [], []
+    lib = dict(shared_lib or {})
+    sources = load_sources(jenkinsfile, guide_dir, root, lib)
+    _, allowed_uses, allowed_secrets = _rule_inputs(jenkinsfile, lib, sources, allowlist_path)
+
+    kept = []
+    for c in result.citations:
+        found, node = resolve_path(doc, c.yaml_path)
+        if found and _same_value(node, c.value):
+            kept.append(c)
+    covered = {c.yaml_path for c in kept}
+
+    errors: list[str] = []
+    edited: list[str] = []
+    for leaf in _walk(doc):
+        if leaf.field == "uses" and leaf.value not in allowed_uses:
+            errors.append(
+                f"{leaf.path}: `uses` 값 '{leaf.value}'은 Action allowlist에 없습니다. "
+                "allowlist에 있는 값만 글자 그대로 쓰세요."
+            )
+        if _has_secret(leaf.value):
+            for name in _SECRET_EXPR.findall(leaf.value):
+                if name != GITHUB_TOKEN and name not in allowed_secrets:
+                    errors.append(
+                        f"{leaf.path}: secret 이름 '{name}'은 가이드 공용 secret도 아니고 "
+                        "Jenkinsfile credentialsId를 11절 규칙대로 바꾼 이름도 아닙니다."
+                    )
+        if leaf.path == "name" or _is_exempt_value(leaf.value):
+            continue
+        if leaf.path not in covered and (leaf.list_path or "") not in covered:
+            edited.append(leaf.path)
+    return errors, kept, edited
 
 
 def check_citation_lines(

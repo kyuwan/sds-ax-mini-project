@@ -8,7 +8,10 @@
 """
 
 from langchain.agents import create_agent
-from langchain.agents.structured_output import ProviderStrategy
+from langchain.agents.structured_output import (
+    ProviderStrategy,
+    StructuredOutputValidationError,
+)
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage
 from langchain_core.tools import BaseTool
@@ -91,7 +94,8 @@ def make_converter_node(agent):
 
     처음에는 Jenkinsfile 요청으로 시작하고, 재시도 때는 이전 대화 이력을 고치지 않고
     검증 오류를 새 사용자 메시지로 덧붙인다 (thinking 블록 제약, CLAUDE.md).
-    구조화 출력이 없으면 `result`를 None으로 두고 Validator가 실패로 처리한다.
+    구조화 출력이 없거나 JSON으로 읽을 수 없으면(예: 출력 토큰 한도에 걸려 응답이 잘림)
+    `result`를 None으로 두고 Validator가 실패로 처리한다. 이때 대화 이력은 고치지 않는다.
     """
 
     def converter_node(state: J2AState) -> dict:
@@ -103,7 +107,16 @@ def make_converter_node(agent):
         else:
             request = build_request(state.get("jenkinsfile") or "", state.get("shared_lib"))
             messages = [HumanMessage(request)]
-        out = agent.invoke({"messages": messages})
+        try:
+            out = agent.invoke({"messages": messages})
+        except StructuredOutputValidationError as e:
+            log_event(
+                "converter.result",
+                attempt=state.get("attempts", 0) + 1,
+                has_result=False,
+                error=type(e).__name__,
+            )
+            return {"result": None, "converter_messages": history}
         result = out.get("structured_response")
         ok = isinstance(result, ConvertResult)
         log_event(

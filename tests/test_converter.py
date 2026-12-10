@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from fakes import fake_agent_model
+from langchain.agents.structured_output import StructuredOutputValidationError
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import tool
 from pydantic import ValidationError
@@ -15,6 +16,7 @@ from j2a.graph.agents.converter import (
     build_converter,
     build_request,
     format_jenkinsfile,
+    make_converter_node,
     run_converter,
 )
 from j2a.graph.state import ConvertResult
@@ -175,3 +177,33 @@ def test_agent_calls_allowlist_tool_and_gets_18_actions():
     assert len(tool_msgs) == 1
     for entry in load_allowlist()["actions"]:
         assert entry["uses"] in tool_msgs[0].content
+
+
+class _TruncatedAgent:
+    """출력 토큰 한도로 응답이 잘려 구조화 출력을 읽지 못하는 에이전트."""
+
+    def invoke(self, payload):
+        raise StructuredOutputValidationError(
+            "ConvertResult", ValueError("Expecting value"), AIMessage(content="")
+        )
+
+
+def test_node_treats_unparsable_output_as_no_result():
+    node = make_converter_node(_TruncatedAgent())
+    out = node({"jenkinsfile": "pipeline {}", "attempts": 0, "converter_messages": []})
+    assert out == {"result": None, "converter_messages": []}
+
+
+def test_node_keeps_history_when_retry_output_unparsable():
+    history = [HumanMessage("요청"), AIMessage("이전 답")]
+    node = make_converter_node(_TruncatedAgent())
+    out = node(
+        {
+            "jenkinsfile": "pipeline {}",
+            "attempts": 1,
+            "converter_messages": history,
+            "validation_errors": ["[actionlint] 오류"],
+        }
+    )
+    assert out["result"] is None
+    assert out["converter_messages"] == history

@@ -98,6 +98,9 @@ tests/
       qa_result: QAResult | None    # qa 답변과 코드로 검사한 출처(가이드 출처에는 H2 섹션 제목)
       review: ReviewDecision | None  # decision: approve|edit|reject, approved_yaml_sha256, reviewer, decided_at
       pr_url: str | None
+      # PR 경로 전용: pr_base, pr_name(원문), pr_target(base·name·branch·path·existing_sha),
+      # pr_title·pr_body(사람이 고친 값), edit_errors, edited_paths, review_notice,
+      # pr_status: waiting|created|rejected|failed
   ```
 
   - 의도가 정해진 요청(`j2a convert`, UI 변환 탭)은 Guard LLM을 부르지 않습니다. 자유 입력(`j2a ask`, UI 질문하기)만 Guard가 판정합니다. LLM 판정 뒤에는 코드로 보정합니다(범위 밖이면 `refuse`, 범위 안인데 `refuse`면 `qa`, 저장소는 `owner/repo` 형식만).
@@ -138,6 +141,6 @@ tests/
 - 그래프 라우팅: 의도별 경로, Validator 3회 실패 시 종료하고 Human Review로 가지 않음, 서브 에이전트에 GitHub tool 없음, 승인 전에는 GitHub 읽기 tool만 호출됨
 - 휴먼 인 더 루프
   - 거부하면 GitHub 쓰기 호출이 없음
-  - 수정한 yml은 Validator를 다시 거치고, 실패해도 Human Review로 돌아가며 `attempts`를 늘리지 않음
+  - 수정한 yml은 수정 검증(actionlint, `uses` allowlist, secret 이름 규칙)을 다시 거치고, 실패해도 Human Review로 돌아가며 `attempts`를 늘리지 않음
   - 커밋할 yml 해시가 승인한 해시와 다르면 PR Publisher가 중단함
 - 이름 규칙: `<name>` 정규화(영문 소문자·숫자·`-`), 브랜치 이름이 이미 있으면 실패

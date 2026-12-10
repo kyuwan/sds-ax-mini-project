@@ -100,12 +100,25 @@ class QAResult(BaseModel):
 
 
 class ReviewDecision(TypedDict):
-    """Human Review 결정 (3단계에서 사용)."""
+    """Human Review의 최종 결정(승인·거부). 수정은 승인 화면으로 돌아가므로 여기 남기지 않는다."""
 
     decision: Literal["approve", "edit", "reject"]
     approved_yaml_sha256: str | None
     reviewer: str
     decided_at: str
+
+
+class PRTarget(TypedDict):
+    """review_prepare가 GitHub 읽기로 확인한 PR 대상 (SERVICE.md 3.2절 이름 규칙)."""
+
+    base: str
+    name: str  # 정규화한 워크플로 이름
+    branch: str  # j2a/<name>-<요청ID 앞 8자>
+    path: str  # .github/workflows/<name>.yml
+    existing_sha: str | None  # base에 같은 파일이 있으면 그 blob sha (덮어쓰기 경고)
+
+
+PRStatus = Literal["waiting", "created", "rejected", "failed"]
 
 
 class J2AState(TypedDict):
@@ -124,3 +137,13 @@ class J2AState(TypedDict):
     qa_result: QAResult | None  # qa일 때 답변과 검사한 출처
     review: ReviewDecision | None
     pr_url: str | None
+    # --- PR 경로 (`j2a pr`, UI PR 생성). 그 밖의 요청에서는 비어 있다 ---
+    pr_base: str | None  # --base (기본 main)
+    pr_name: str | None  # --name 원문. 정규화는 review_prepare가 한다
+    pr_target: PRTarget | None
+    pr_title: str | None  # 사람이 고친 PR 제목. 없으면 기본값
+    pr_body: str | None  # 사람이 고친 PR 본문. 없으면 변환 보고서로 만든다
+    edit_errors: list[str]  # 사람이 고친 yml의 수정 검증 오류. 있으면 승인할 수 없다
+    edited_paths: list[str]  # 사람이 바꿔 출처 근거가 없는 yml 경로
+    review_notice: str | None  # 승인 화면에 띄울 안내(잘못된 입력, 덮어쓰기 확인 필요 등)
+    pr_status: PRStatus | None
