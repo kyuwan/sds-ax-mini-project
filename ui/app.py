@@ -19,7 +19,7 @@ from j2a.masking import mask
 from j2a.rag.allowlist import AllowlistError
 from j2a.rag.index import run_index
 from j2a.rag.lock import IndexBusy, index_running
-from j2a.rag.manifest import IndexOutdated, ensure_index_current
+from j2a.rag.manifest import IndexOutdated, ensure_index_current, read_manifest
 from j2a.shared_lib import SharedLibError, load_shared_lib_zip
 from j2a.tools.guide_search import GuideIndexMissing
 from j2a.yaml_lines import annotate
@@ -27,14 +27,35 @@ from j2a.yaml_lines import annotate
 DEFAULT_NAME = "ci"
 YAML_TABLE_CSS = """
 <style>
+.j2a-yml-wrap { background: #fff; border: 1px solid #D5DBE4; border-radius: 4px;
+  padding: 0.5rem 0; overflow-x: auto; }
 .j2a-yml { border-collapse: collapse; width: 100%; font-family: ui-monospace, monospace;
   font-size: 0.82rem; }
-.j2a-yml td { padding: 0 0.5rem; vertical-align: top; border: none; }
-.j2a-yml td.no { color: #999; text-align: right; user-select: none; width: 2.5rem; }
-.j2a-yml td.code { white-space: pre; }
-.j2a-yml td.src { color: #1a7f37; white-space: nowrap; font-size: 0.75rem; }
-.j2a-yml tr:hover { background: rgba(127, 127, 127, 0.12); }
+.j2a-yml td { padding: 0 0.6rem; vertical-align: top; border: none; }
+.j2a-yml td.no { color: #98A2B3; text-align: right; user-select: none; width: 2.5rem;
+  border-right: 1px solid #E4E8EF; }
+.j2a-yml td.code { white-space: pre; color: #1C2430; }
+.j2a-yml td.src { color: #1A7F37; white-space: nowrap; font-size: 0.75rem; }
+.j2a-yml tr:hover { background: #EEF3FB; }
 </style>
+"""
+HEADER_HTML = """
+<style>
+.j2a-header { background: linear-gradient(90deg, #14213D 0%, #1F4E9C 100%); color: #fff;
+  padding: 1rem 1.4rem; border-radius: 4px; display: flex; align-items: center;
+  justify-content: space-between; margin-bottom: 0.4rem; }
+.j2a-header .title { font-size: 1.35rem; font-weight: 700; letter-spacing: -0.01em; }
+.j2a-header .sub { font-size: 0.85rem; color: #C9D6EE; margin-top: 0.15rem; }
+.j2a-header .badge { font-size: 0.75rem; border: 1px solid rgba(255,255,255,0.45);
+  padding: 0.15rem 0.55rem; border-radius: 3px; margin-left: 0.35rem; color: #E4ECFA; }
+</style>
+<div class="j2a-header">
+  <div>
+    <div class="title">J2A · Jenkins → GitHub Actions 전환 포털</div>
+    <div class="sub">사내 전환 가이드 기반 변환 · 출처 검증 · 질의응답</div>
+  </div>
+  <div><span class="badge">DEMO</span><span class="badge">localhost</span></div>
+</div>
 """
 
 
@@ -90,7 +111,8 @@ def yaml_table(yml: str, citations) -> tuple[str, list]:
         "</tr>"
         for row in rows
     )
-    return f'{YAML_TABLE_CSS}<table class="j2a-yml">{body}</table>', unplaced
+    table = f'<div class="j2a-yml-wrap"><table class="j2a-yml">{body}</table></div>'
+    return YAML_TABLE_CSS + table, unplaced
 
 
 def show_convert_result(out: dict) -> None:
@@ -139,18 +161,27 @@ def show_convert_result(out: dict) -> None:
 
 
 def convert_tab(settings) -> None:
-    st.markdown(
+    st.caption(
         "Jenkinsfile을 올리거나 붙여 넣으면 GitHub Actions 워크플로로 바꾸고, "
         "yml 줄마다 근거를 표시합니다."
     )
-    uploaded = st.file_uploader("Jenkinsfile 업로드", key="jenkinsfile_upload")
-    pasted = st.text_area("또는 붙여 넣기", height=200, key="jenkinsfile_text")
-    lib = st.file_uploader(
-        "Shared Library (선택): vars/·src/ 구조를 그대로 묶은 zip",
-        type=["zip"],
-        key="lib_upload",
-    )
-    if st.button("변환", type="primary", key="convert_button"):
+    source_col, option_col = st.columns([3, 2])
+    with source_col, st.container(border=True):
+        st.markdown("**① Jenkinsfile**")
+        uploaded = st.file_uploader("Jenkinsfile 업로드", key="jenkinsfile_upload")
+        pasted = st.text_area("또는 붙여 넣기", height=200, key="jenkinsfile_text")
+    with option_col, st.container(border=True):
+        st.markdown("**② Shared Library (선택)**")
+        lib = st.file_uploader(
+            "vars/·src/ 구조를 그대로 묶은 zip",
+            type=["zip"],
+            key="lib_upload",
+        )
+        st.caption("없으면 Shared Library 호출은 TODO로 남깁니다.")
+        st.markdown("**③ 실행**")
+        clicked = st.button("변환", type="primary", key="convert_button", width="stretch")
+        st.caption("actionlint와 인용 검사를 통과할 때까지 최대 3회 시도합니다.")
+    if clicked:
         text = uploaded.getvalue().decode("utf-8") if uploaded is not None else pasted
         if not text.strip():
             st.warning("Jenkinsfile을 올리거나 붙여 넣으세요.")
@@ -306,11 +337,41 @@ def index_gate(settings) -> bool:
 # --- 화면 조립 ---------------------------------------------------------------
 
 
+def sidebar(settings) -> None:
+    """시스템 이름, 메뉴 설명, 가이드 색인 상태. 표시만 하고 판정은 하지 않는다."""
+    with st.sidebar:
+        st.markdown("### J2A")
+        st.caption("Jenkins → GitHub Actions 전환 Agent")
+        st.divider()
+        st.markdown("**메뉴**")
+        st.markdown("- **변환**: Jenkinsfile → 워크플로 yml\n- **질문하기**: 전환 관련 질의응답")
+        st.divider()
+        st.markdown("**가이드 색인**")
+        manifest = read_manifest(settings.chroma_persist_dir) or {}
+        if manifest:
+            st.caption(
+                mask(
+                    f"색인 시각 {manifest.get('indexed_at', '-')}  \n"
+                    f"chunk {manifest.get('chunks', '-')}개"
+                )
+            )
+        else:
+            st.caption("색인이 없습니다.")
+        st.divider()
+        st.caption("데모 환경 · localhost 전용  \n화면의 비밀값은 모두 마스킹됩니다.")
+
+
 def main() -> None:
-    st.set_page_config(page_title="Jenkins → GitHub Actions 전환", layout="wide")
+    st.set_page_config(
+        page_title="J2A · Jenkins → GitHub Actions 전환",
+        page_icon="🔁",
+        layout="wide",
+        initial_sidebar_state="expanded",
+    )
     settings = load_settings()
     setup_logging(settings)
-    st.title("Jenkins → GitHub Actions 전환")
+    st.html(HEADER_HTML)
+    sidebar(settings)
     if not index_gate(settings):
         st.stop()
     tab_convert, tab_ask = st.tabs(["변환", "질문하기"])

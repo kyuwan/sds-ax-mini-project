@@ -1,4 +1,5 @@
 # 웹 UI 설정 (SERVICE.md 3.5절). 저장소 루트에서 `uv run streamlit run ui/app.py`로 실행할 때 읽는다.
+# 설정을 바꾸면 서버를 다시 시작해야 반영된다.
 
 [server]
 # 데모는 localhost에서만 연다 (SERVICE.md 3.5절·10절)
@@ -8,3 +9,33 @@ port = 8501
 [browser]
 # 사용 통계를 외부로 보내지 않는다
 gatherUsageStats = false
+
+[client]
+# 오른쪽 위 Deploy 버튼(Streamlit Community Cloud 배포)과 개발자 메뉴를 숨긴다.
+# 이 서비스는 사내 localhost 전용이라 외부 배포 경로를 화면에 두지 않는다.
+toolbarMode = "viewer"
+
+# 사내 업무 시스템 느낌의 테마: 옅은 회색 바탕, 흰 입력 칸, 남색 사이드바, 각진 모서리
+[theme]
+base = "light"
+primaryColor = "#1F4E9C"
+backgroundColor = "#F3F5F9"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#1C2430"
+linkColor = "#1F4E9C"
+codeBackgroundColor = "#FFFFFF"
+borderColor = "#D5DBE4"
+showWidgetBorder = true
+baseRadius = "small"
+baseFontSize = 15
+font = "sans-serif"
+codeFont = "monospace"
+
+[theme.sidebar]
+backgroundColor = "#14213D"
+secondaryBackgroundColor = "#1E2D4F"
+textColor = "#E4E9F2"
+primaryColor = "#7FA8F0"
+linkColor = "#9DBDF5"
+borderColor = "#2C3D63"
+codeBackgroundColor = "#1E2D4F"
