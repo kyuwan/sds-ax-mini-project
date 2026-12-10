@@ -13,6 +13,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage
 from langchain_core.tools import BaseTool
 
+from j2a.citation import JENKINSFILE_SOURCE
 from j2a.graph.nodes.validator import build_feedback_message
 from j2a.graph.state import ConvertResult, J2AState
 from j2a.llm import get_chat_model
@@ -22,8 +23,6 @@ from j2a.middleware import default_middleware
 from j2a.prompts import load_prompt
 from j2a.tools.allowlist_lookup import make_allowlist_tool
 from j2a.tools.guide_search import make_guide_search_tool
-
-JENKINSFILE_SOURCE = "Jenkinsfile"  # Jenkinsfile 인용에 쓰는 파일 이름 (`Jenkinsfile:줄`)
 
 
 class ConverterError(RuntimeError):
