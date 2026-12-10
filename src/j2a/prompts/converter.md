@@ -29,6 +29,9 @@
 # 출처 인용
 
 - yml의 값마다 근거를 `citations`에 적는다. `source`는 `파일:줄` 하나다. 범위(`220-261`)로 쓰지 않는다.
+  - 인용 단위는 끝 값(스칼라나 스칼라 목록)이다. `on`, `on.push`처럼 아래에 키가 있는 경로는 인용하지 않는다. 예: `on.push.branches`(값 `[main]`), `jobs.build.steps[1].name`
+  - 값이 비어 있는 키(예: `pull_request:`)도 인용한다. `value`는 빈 문자열로 쓴다.
+  - `value`는 yml에 쓴 값을 그대로 적는다. 원본 줄의 글자를 옮기지 않는다.
   - 가이드: 검색 결과 본문 앞의 줄 번호를 그대로 쓴다. 예: `data/guide/jenkins-to-actions.md:239`
   - Jenkinsfile: 입력 줄 앞의 번호를 쓴다. 예: `Jenkinsfile:5`
   - Shared Library: 요청에 적힌 파일 경로와 줄 앞의 번호를 쓴다. 예: `vars/deployApp.groovy:3`
