@@ -40,7 +40,7 @@ SERVICE.md 13절을 작업 단위로 나눈 목록입니다. 한 번에 하나�
   - 확인: 가짜 모델이 받은 메시지에 비밀값이 없고 로그에 LLM 호출이 남는 pytest
 - [x] **T14 rag/allowlist.py**: 가이드 6·7절 Action 표 → `data/actions_allowlist.yaml`(맨 위에 md 해시), 표가 깨지거나 `@ref`가 없거나 ref가 커밋 SHA 형태면 실패
   - 확인: `uses` 18개 추출, 깨진 표 fixture는 실패하는 pytest
-- [ ] **T15 `j2a index` 완성과 해시 검사**: 색인 + allowlist + `chroma/manifest.json`을 한 번에 처리, 다른 명령은 시작할 때 해시를 비교해 다르면 멈춤
+- [ ] **T15 `j2a index` 완성과 해시 검사**: 색인 + allowlist + `chroma/manifest.json`을 한 번에 처리, 다른 명령은 시작할 때 해시를 비교해 다르면 멈춤. 색인 작업은 UI 버튼(T29a)도 부를 수 있게 `run_index()` 함수 하나로 묶음
   - 확인: 가이드 사본을 고친 뒤 index 없이 convert하면 "가이드가 변경되었습니다…"로 멈추는 pytest
 - [ ] **T16 Converter에 allowlist 전체 넣기**: 프롬프트에 allowlist 파일 전체 포함
   - 확인: 렌더링한 프롬프트에 `uses` 18개가 모두 있는 pytest
@@ -73,6 +73,8 @@ SERVICE.md 13절을 작업 단위로 나눈 목록입니다. 한 번에 하나�
   - 확인: `streamlit run ui/app.py`에서 `Jenkinsfile.min` 업로드 시 yml 줄마다 `파일:줄`이 보임
 - [ ] **T29 UI 질문하기 탭**: 채팅, 답변 아래 출처, 거부 메시지
   - 확인: 범위 밖 질문에 거부 메시지, `Jenkinsfile.secret` 내용을 넣어도 화면에 비밀값 없음
+- [ ] **T29a UI 다시 색인 버튼**: 해시가 다르면 탭을 막고 안내와 [다시 색인] 버튼 표시(SERVICE.md 3.5절), `run_index()` 호출, 결과(파일·chunk 수, allowlist 추가·삭제 `uses`)와 커밋 안내, 실패 시 오류 위치, 잠금 파일로 동시 실행 방지
+  - 확인: 가이드 사본을 고친 뒤 UI가 버튼을 띄우고, 누르면 해시가 맞춰져 탭이 다시 열림. 깨진 표면 기존 allowlist가 유지되는 pytest
 - [ ] **T30 2단계 완료 확인**: SERVICE.md 13절 2단계 조건 점검, "현재 단계" 갱신
   - 확인: 13절 2단계 완료 조건 전부 충족
 
