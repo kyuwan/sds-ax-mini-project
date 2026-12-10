@@ -116,6 +116,7 @@
 | Tool | 용도 | 사용 주체 |
 |---|---|---|
 | `search_internal_guide` | 사내 가이드를 Chroma에서 검색합니다. 결과에 `파일:줄`을 포함합니다. | Converter, QA |
+| `list_allowed_actions` | 쓸 수 있는 Action 목록(`uses`·용도·`source`)을 돌려줍니다. RAG가 아니라 `actions_allowlist.yaml`을 직접 읽습니다(6.3절). | Converter |
 | `search_github_docs` | docs.github.com만 검색합니다. | QA |
 | `search_jenkins_docs` | jenkins.io만 검색합니다. | QA |
 | `validate_workflow` | actionlint로 yml을 검증합니다. LLM tool로 등록하지 않습니다. | Validator (코드가 직접 호출) |
@@ -175,7 +176,7 @@ START → [입력 마스킹] → [Guard] 주제·의도 판정
 | 구성 요소 | 종류 | 역할 | tool |
 |---|---|---|---|
 | **Guard** | 노드 (구조화 출력 LLM 1회) | 범위 판정, 의도 결정. 출력은 `{in_scope, intent, repo, reason}`. 저장소가 없는 PR 요청이면 되묻습니다. | 없음 |
-| **Converter** | 서브 에이전트 | Jenkinsfile을 구조화 출력으로 변환하고, Validator 오류를 받으면 고칩니다. 프롬프트에 allowlist 전체를 넣습니다. | `search_internal_guide` |
+| **Converter** | 서브 에이전트 | Jenkinsfile을 구조화 출력으로 변환하고, Validator 오류를 받으면 고칩니다. Action 목록은 프롬프트에 넣지 않고 `list_allowed_actions`로 조회합니다. | `search_internal_guide`, `list_allowed_actions` |
 | **Validator** | 코드 노드 | actionlint와 인용 검사(6절). 실패하면 오류를 붙여 Converter로 돌려보내고 `attempts`를 1 늘립니다. | `validate_workflow` |
 | **QA Agent** | 서브 에이전트 | 사내 가이드를 먼저 보고, 공식 문서는 보조로 씁니다. | 가이드·GitHub 문서·Jenkins 문서 검색 |
 | **Human Review** | 코드 노드 (`interrupt()`) | 브랜치 중복과 기존 파일을 확인해 승인 화면(3.2절)을 만들고, 승인/수정/거부를 받습니다. | GitHub MCP 읽기 2개 |

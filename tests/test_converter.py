@@ -19,6 +19,8 @@ from j2a.graph.agents.converter import (
 )
 from j2a.graph.state import ConvertResult
 from j2a.prompts import load_prompt
+from j2a.rag.allowlist import load_allowlist
+from j2a.tools.allowlist_lookup import make_allowlist_tool
 
 ROOT = Path(__file__).parent.parent
 JENKINSFILE_MIN = (ROOT / "tests" / "fixtures" / "Jenkinsfile.min").read_text("utf-8")
@@ -112,7 +114,7 @@ def test_format_jenkinsfile_numbers_match_source():
         assert line == f"{n}: {src[n - 1]}"
 
 
-def test_default_tools_are_guide_search_only(monkeypatch):
+def test_default_tools_are_guide_search_and_allowlist(monkeypatch):
     captured = {}
 
     def fake_create_agent(model, tools, **kwargs):
@@ -121,7 +123,8 @@ def test_default_tools_are_guide_search_only(monkeypatch):
 
     monkeypatch.setattr(converter_mod, "create_agent", fake_create_agent)
     build_converter(model=make_model())
-    assert captured["tools"] == {"search_internal_guide"}
+    # GitHub tool은 없다 (CLAUDE.md GitHub MCP 항목)
+    assert captured["tools"] == {"search_internal_guide", "list_allowed_actions"}
 
 
 def test_missing_structured_response_raises():
@@ -141,3 +144,34 @@ def test_convert_result_requires_fields():
 def test_build_request_wraps_numbered_jenkinsfile():
     req = build_request("pipeline {}")
     assert "```\n1: pipeline {}\n```" in req
+
+
+# --- Action 목록 조회 tool (T16) ---------------------------------------------
+
+
+def test_system_prompt_has_no_allowlist_entries():
+    prompt = load_prompt("converter")
+    assert "list_allowed_actions" in prompt
+    for entry in load_allowlist()["actions"]:
+        assert entry["uses"] not in prompt
+
+
+def test_agent_calls_allowlist_tool_and_gets_18_actions():
+    model = fake_agent_model(
+        [
+            AIMessage(
+                content="",
+                tool_calls=[{"name": "list_allowed_actions", "args": {}, "id": "a1"}],
+            ),
+            AIMessage(content=json.dumps(RESULT, ensure_ascii=False)),
+        ]
+    )
+    agent = build_converter(model=model, tools=[make_search_tool([]), make_allowlist_tool()])
+
+    run_converter(JENKINSFILE_MIN, agent=agent)
+
+    assert sorted(model.bound["tools"]) == ["list_allowed_actions", "search_internal_guide"]
+    tool_msgs = [m for m in model.seen[1] if isinstance(m, ToolMessage)]
+    assert len(tool_msgs) == 1
+    for entry in load_allowlist()["actions"]:
+        assert entry["uses"] in tool_msgs[0].content
