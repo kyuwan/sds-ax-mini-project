@@ -21,7 +21,7 @@ SERVICE.md 13절을 작업 단위로 나눈 목록입니다. 한 번에 하나�
   - 확인: 가이드에서 chunk 16개, 각 시작 줄이 `grep -n '^## '` 결과와 일치하는 pytest
 - [x] **T06 rag/index.py와 `j2a index`(색인만)**: Titan v2로 임베딩해 Chroma(`CHROMA_PERSIST_DIR`)에 저장
   - 확인: `uv run j2a index` 후 `chroma/`가 생기고 문서 수 16
-- [ ] **T07 tools/guide_search.py**: `search_internal_guide` tool, 결과에 `파일:줄`과 섹션 제목 포함, 쿼리 마스킹
+- [x] **T07 tools/guide_search.py**: `search_internal_guide` tool, 결과에 `파일:줄`과 섹션 제목 포함, 쿼리 마스킹
   - 확인: "withCredentials" 검색 상위 결과에 `jenkins-to-actions.md:220` 범위(11절)가 나옴
 - [ ] **T08 graph/state.py와 Converter 에이전트**: `J2AState`·`ConvertResult`, `prompts/converter.md`, `create_agent` + `search_internal_guide`, T04 방식의 구조화 출력
   - 확인: `Jenkinsfile.min`으로 Converter만 호출해 `workflow_yaml`과 `citations`가 채워진 `ConvertResult`를 받음
