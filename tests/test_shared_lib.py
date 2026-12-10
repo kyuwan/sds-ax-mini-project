@@ -217,3 +217,49 @@ def test_cli_fails_for_empty_lib(monkeypatch, tmp_path):
     )
     assert out.exit_code == 1
     assert ".groovy 파일이 없습니다" in out.output
+
+
+# --- UI zip 업로드 (T28) -------------------------------------------------------
+
+
+def make_zip(files: dict[str, bytes]) -> bytes:
+    import io
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        for name, data in files.items():
+            zf.writestr(name, data)
+    return buf.getvalue()
+
+
+def zip_of_lib_dir(prefix: str = "") -> bytes:
+    return make_zip(
+        {
+            prefix + p.relative_to(LIB_DIR).as_posix(): p.read_bytes()
+            for p in LIB_DIR.rglob("*")
+            if p.is_file()
+        }
+    )
+
+
+@pytest.mark.parametrize("prefix", ["", "my-lib/"])
+def test_zip_matches_directory_keys(prefix):
+    assert shared_lib_mod.load_shared_lib_zip(zip_of_lib_dir(prefix)) == LIB
+
+
+def test_zip_ignores_parent_paths_and_other_files():
+    data = make_zip({"../vars/evil.groovy": b"x", "vars/readme.txt": b"x", "a.groovy": b"x"})
+    with pytest.raises(SharedLibError, match="groovy"):
+        shared_lib_mod.load_shared_lib_zip(data)
+
+
+def test_zip_fails_for_non_zip():
+    with pytest.raises(SharedLibError, match="zip"):
+        shared_lib_mod.load_shared_lib_zip(b"not a zip")
+
+
+def test_zip_fails_over_size_limit(monkeypatch):
+    monkeypatch.setattr(shared_lib_mod, "MAX_LIB_BYTES", 10)
+    with pytest.raises(SharedLibError, match="KB"):
+        shared_lib_mod.load_shared_lib_zip(zip_of_lib_dir())

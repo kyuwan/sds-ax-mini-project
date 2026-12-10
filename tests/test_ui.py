@@ -1,0 +1,180 @@
+"""웹 UI 테스트 (T28~T29a). Streamlit `AppTest`로 실제 화면 스크립트를 돌린다.
+
+LLM과 검증은 CLI 테스트처럼 가짜로 바꾼다. UI가 CLI와 같은 함수를 부르는지는, 모듈 속성을
+바꿔치기한 가짜가 UI에서도 그대로 쓰이는 것으로 확인한다.
+"""
+
+import json
+from pathlib import Path
+
+import pytest
+from fakes import fake_agent_model
+from langchain_core.messages import AIMessage
+from langchain_core.tools import tool
+from streamlit.testing.v1 import AppTest
+
+import j2a.graph.builder as builder_mod
+from j2a.graph.agents.converter import build_converter
+from j2a.graph.nodes import validator as validator_mod
+
+ROOT = Path(__file__).parent.parent
+APP = str(ROOT / "ui" / "app.py")
+FIXTURES = ROOT / "tests" / "fixtures"
+JENKINSFILE_MIN = (FIXTURES / "Jenkinsfile.min").read_text(encoding="utf-8")
+GUIDE = "data/guide/jenkins-to-actions.md"
+FAKE_TOKEN = "ghp_" + "a1B2c3D4" * 5
+YML = (
+    "on: push\n"
+    "jobs:\n"
+    "  build:\n"
+    "    runs-on: [self-hosted, linux, x64, standard]\n"
+    "    steps:\n"
+    "      - run: make build\n"
+)
+CITATIONS = [
+    {"yaml_path": "jobs.build.runs-on", "value": "self-hosted", "source": f"{GUIDE}:239"},
+    {"yaml_path": "jobs.build.steps[0].run", "value": "make build", "source": "Jenkinsfile:7"},
+]
+TIMEOUT = 30
+
+
+class OkSettings:
+    log_level = "INFO"
+    chroma_persist_dir = "chroma"
+
+    def require(self, *groups):
+        return None
+
+
+@tool
+def search_internal_guide(query: str) -> str:
+    """가짜 가이드 검색."""
+    return "가짜"
+
+
+def result_msg(yml: str = YML) -> AIMessage:
+    data = {
+        "workflow_yaml": yml,
+        "citations": CITATIONS,
+        "todos": ["# TODO(j2a): retry(2) - 가이드에 매핑 없음"],
+        "unconverted": [],
+        "secrets_to_register": ["NEXUS_DEPLOY_USERNAME"],
+    }
+    return AIMessage(content=json.dumps(data, ensure_ascii=False))
+
+
+@pytest.fixture
+def ui_env(monkeypatch):
+    """설정·색인 검사를 통과시키고, 가짜 그래프를 넣을 함수를 돌려준다."""
+    import j2a.config as config_mod
+    import j2a.rag.manifest as manifest_mod
+
+    monkeypatch.setattr(config_mod, "load_settings", lambda: OkSettings())
+    monkeypatch.setattr(manifest_mod, "ensure_index_current", lambda persist_dir: None)
+    real_build_graph = builder_mod.build_graph
+
+    def use_converter(validations, messages=None):
+        queue = list(validations)
+        monkeypatch.setattr(validator_mod, "validate_workflow", lambda y: queue.pop(0))
+        monkeypatch.setattr(validator_mod, "check_citations", lambda *a, **k: [])
+        model = fake_agent_model(messages or [result_msg() for _ in validations])
+        agent = build_converter(model=model, tools=[search_internal_guide])
+        monkeypatch.setattr(
+            builder_mod, "build_graph", lambda: real_build_graph(converter_agent=agent)
+        )
+        return model
+
+    return use_converter
+
+
+def start() -> AppTest:
+    return AppTest.from_file(APP, default_timeout=TIMEOUT).run()
+
+
+def html_bodies(at: AppTest) -> str:
+    return "\n".join(h.proto.body for h in at.get("html"))
+
+
+def all_text(at: AppTest) -> str:
+    parts = [m.value for m in at.markdown] + [c.value for c in at.code]
+    parts += [e.value for e in at.error] + [s.value for s in at.success]
+    parts += [c.value for c in at.caption] + [w.value for w in at.warning]
+    return "\n".join(str(p) for p in parts) + "\n" + html_bodies(at)
+
+
+def convert(at: AppTest, text: str) -> AppTest:
+    at.text_area(key="jenkinsfile_text").input(text)
+    return at.button(key="convert_button").click().run()
+
+
+# --- 변환 탭 (T28) ------------------------------------------------------------
+
+
+def test_convert_shows_sources_per_yml_line(ui_env):
+    ui_env([[]])
+    at = convert(start(), JENKINSFILE_MIN)
+
+    assert not at.exception
+    assert "통과" in at.success[0].value
+    table = html_bodies(at)
+    # runs-on 줄과 run 줄 옆에 각각의 출처가 붙는다
+    assert "runs-on: [self-hosted, linux, x64, standard]</td>" in table
+    assert f'<td class="src">{GUIDE}:239</td>' in table
+    assert '<td class="src">Jenkinsfile:7</td>' in table
+    # 원본은 왼쪽 코드 블록에
+    assert any("pipeline" in c.value for c in at.code)
+
+
+def test_convert_shows_report_sections_and_downloads(ui_env):
+    ui_env([[]])
+    at = convert(start(), JENKINSFILE_MIN)
+
+    text = all_text(at)
+    for section in ("변환 항목과 출처", "TODO", "미변환 항목과 이유", "등록할 secret", "검증 결과"):
+        assert section in text
+    assert "NEXUS_DEPLOY_USERNAME" in text
+    labels = {d.label: d for d in at.get("download_button")}
+    assert set(labels) == {"yml 다운로드", "보고서 다운로드"}
+
+
+def test_convert_failure_shows_report_and_disables_yml(ui_env):
+    ui_env([["4:5: 오류"]] * 3)
+    at = convert(start(), JENKINSFILE_MIN)
+
+    assert not at.exception
+    assert "3회" in at.error[0].value
+    assert "마지막 yml" in all_text(at)
+    yml_button = next(d for d in at.get("download_button") if d.label == "yml 다운로드")
+    assert yml_button.proto.disabled
+
+
+def test_convert_masks_input_and_output(ui_env):
+    ui_env([[]], messages=[result_msg(YML + f"    env:\n      T: {FAKE_TOKEN}\n")])
+    at = convert(start(), JENKINSFILE_MIN + f"\n// token {FAKE_TOKEN}\n")
+
+    assert FAKE_TOKEN not in all_text(at)
+
+
+def test_convert_empty_input_warns(ui_env):
+    model = ui_env([])
+    at = convert(start(), "   ")
+
+    assert "Jenkinsfile" in at.warning[0].value
+    assert model.seen == []
+
+
+def test_convert_stops_when_index_outdated(ui_env, monkeypatch):
+    import j2a.rag.manifest as manifest_mod
+    from j2a.rag.manifest import IndexOutdated
+
+    model = ui_env([[]])
+    at = start()
+
+    def outdated(persist_dir):
+        raise IndexOutdated("가이드가 변경되었습니다. `j2a index`를 실행하세요.")
+
+    monkeypatch.setattr(manifest_mod, "ensure_index_current", outdated)
+    at = convert(at, JENKINSFILE_MIN)
+
+    assert "가이드가 변경되었습니다" in all_text(at)
+    assert model.seen == []
