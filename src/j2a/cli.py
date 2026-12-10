@@ -1,23 +1,39 @@
 """j2a 명령줄 진입점."""
 
+import getpass
+import os
+import shlex
+import subprocess
+import tempfile
 from pathlib import Path
 from typing import Annotated
 
 import typer
 
 from j2a.config import ConfigError, load_settings
-from j2a.graph.builder import build_graph, run_conversion, run_request
-from j2a.graph.nodes.guard import GuardError
+from j2a.graph.builder import (
+    build_graph,
+    resume_pr,
+    review_view,
+    run_conversion,
+    run_pr,
+    run_request,
+)
+from j2a.graph.checkpoint import open_checkpointer
+from j2a.graph.nodes.guard import GuardError, normalize_repo
+from j2a.graph.nodes.human_review import DEFAULT_BASE
 from j2a.graph.nodes.report import build_report
 from j2a.history import save_conversion
 from j2a.llm import get_embeddings
 from j2a.logging_setup import log_event, setup_logging
 from j2a.masking import mask
+from j2a.naming import InvalidName, normalize_name
 from j2a.rag.allowlist import AllowlistError
 from j2a.rag.index import run_index
 from j2a.rag.lock import IndexBusy
 from j2a.rag.manifest import IndexOutdated, ensure_index_current
 from j2a.shared_lib import SharedLibError, load_shared_lib
+from j2a.tools.github_mcp import check_tool_names
 from j2a.tools.guide_search import GuideIndexMissing
 
 app = typer.Typer(help="Jenkins → GitHub Actions 전환 Agent", no_args_is_help=True)
@@ -185,3 +201,212 @@ def ask(question: Annotated[str, typer.Argument(help="질문")]) -> None:
 def report_path_for(output: Path) -> Path:
     """yml 저장 경로 옆의 보고서 경로. 예: ci.yml → ci.report.md"""
     return output.with_name(f"{output.stem}.report.md")
+
+
+# --- j2a pr ------------------------------------------------------------------
+
+RULE = "─" * 60
+
+
+def edit_text(text: str, suffix: str) -> str | None:
+    """임시 파일을 에디터(`VISUAL`/`EDITOR`, 없으면 Windows는 notepad, 그 밖은 vi)로 연다.
+
+    에디터를 닫으면 고친 내용을, 바뀐 것이 없으면 None을 돌려준다. 임시 파일은 지운다.
+    """
+    editor = os.environ.get("VISUAL") or os.environ.get("EDITOR")
+    if not editor:
+        editor = "notepad" if os.name == "nt" else "vi"
+    fd, name = tempfile.mkstemp(prefix="j2a-", suffix=suffix)
+    path = Path(name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        subprocess.run([*shlex.split(editor, posix=os.name != "nt"), str(path)], check=True)
+        edited = path.read_text(encoding="utf-8")
+    finally:
+        path.unlink(missing_ok=True)
+    return None if edited == text else edited
+
+
+def show_review(view: dict) -> None:
+    """승인 화면을 출력한다 (SERVICE.md 3.2절). 화면 데이터는 이미 마스킹되어 있다."""
+    out = []
+    out.append(f"{RULE}\n승인 화면 · 요청 ID {view['request_id']}\n{RULE}")
+    out.append(f"저장소   {view['repo']}  (base: {view['base']})")
+    out.append(f"브랜치   {view['branch']}")
+    warning = "   ⚠ 기존 파일을 덮어씁니다" if view["overwrite"] else ""
+    out.append(f"파일     {view['path']}{warning}")
+    out.append(f"PR 제목  {view['title']}")
+    out.append(f"\n[yml]\n{view['yaml'].rstrip()}")
+    if view["report"] not in view["body"]:
+        out.append(f"\n[변환 보고서]\n{view['report']}")
+    out.append(f"\n[PR 본문]\n{view['body']}")
+    if view["edit_errors"]:
+        out.append("\n[수정 검증 실패] 고친 yml을 다시 고쳐야 승인할 수 있습니다.")
+        out += [f"  - {e}" for e in view["edit_errors"]]
+    if view["notice"]:
+        out.append(f"\n[안내] {view['notice']}")
+    typer.echo(mask("\n".join(out)))
+
+
+def ask_decision(view: dict, reviewer: str) -> dict | None:
+    """사람의 결정을 입력받는다. None이면 아무것도 넣지 않고 화면을 다시 보여 준다."""
+    choice = ""
+    while choice not in ("a", "e", "r"):
+        choice = typer.prompt("[a]승인 / [e]수정 / [r]거부").strip().lower()
+    if choice == "r":
+        if not typer.confirm("PR을 만들지 않고 끝낼까요?", default=False):
+            return None
+        return {"decision": "reject", "reviewer": reviewer}
+    if choice == "a":
+        decision = {"decision": "approve", "reviewer": reviewer, "yaml_sha256": view["yaml_sha256"]}
+        if view["overwrite"]:
+            if not typer.confirm(f"{view['path']}의 기존 파일을 덮어씁니다. 계속할까요?"):
+                return None
+            decision["confirm_overwrite"] = True
+        return decision
+
+    what = ""
+    while what not in ("1", "2", "3", "4"):
+        what = typer.prompt("고칠 것: [1]yml(에디터) [2]PR 제목 [3]PR 본문(에디터) [4]이름").strip()
+    edit: dict = {"decision": "edit", "reviewer": reviewer}
+    if what == "1":
+        text = edit_text(view["yaml"], ".yml")
+        if text is None:
+            typer.echo("yml을 바꾸지 않았습니다.")
+            return None
+        edit["yaml"] = text
+    elif what == "2":
+        edit["title"] = typer.prompt("PR 제목", default=view["title"])
+    elif what == "3":
+        text = edit_text(view["body"], ".md")
+        if text is None:
+            typer.echo("본문을 바꾸지 않았습니다.")
+            return None
+        edit["body"] = text
+    else:
+        edit["name"] = typer.prompt("워크플로 이름 (영문 소문자·숫자·-)")
+    return edit
+
+
+def review_loop(graph, state: dict, reviewer: str) -> dict:
+    """승인 화면에서 멈춰 있는 동안 화면을 보여 주고 결정을 넣는다. 자동 승인은 없다."""
+    while (view := review_view(state)) is not None:
+        show_review(view)
+        decision = ask_decision(view, reviewer)
+        if decision is not None:
+            state = resume_pr(state["request_id"], decision, graph)
+    return state
+
+
+def save_outputs(state: dict, output: Path) -> None:
+    """`-o`로 받은 경로에 yml과 보고서를 쓴다 (거부해도 로컬에 남긴다)."""
+    report_path = report_path_for(output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text(build_report(state) + "\n", encoding="utf-8", newline="\n")
+    result = state.get("result")
+    if result is not None:
+        output.write_text(mask(result.workflow_yaml), encoding="utf-8", newline="\n")
+        typer.echo(f"yml을 저장했습니다 → {output}", err=True)
+    typer.echo(f"보고서를 저장했습니다 → {report_path}", err=True)
+
+
+@app.command()
+def pr(
+    jenkinsfile: Annotated[
+        Path, typer.Argument(exists=True, dir_okay=False, help="Jenkinsfile 경로")
+    ],
+    repo: Annotated[str, typer.Option("--repo", help="PR을 만들 저장소 (owner/repo)")],
+    base: Annotated[str, typer.Option("--base", help="PR base 브랜치")] = DEFAULT_BASE,
+    name: Annotated[
+        str | None, typer.Option("--name", help="워크플로 이름 (기본 ci, 영문 소문자·숫자·-)")
+    ] = None,
+    lib: Annotated[
+        Path | None,
+        typer.Option("--lib", file_okay=False, help="Shared Library 디렉터리(vars/, src/ 구조)"),
+    ] = None,
+    reviewer: Annotated[
+        str | None, typer.Option("--reviewer", help="결정자 이름 (기본: OS 사용자 이름)")
+    ] = None,
+    output: Annotated[
+        Path | None,
+        typer.Option("-o", "--output", help="yml 저장 경로. 보고서는 옆에 <이름>.report.md로"),
+    ] = None,
+) -> None:
+    """Jenkinsfile을 변환하고, 사람의 승인을 받아 PR을 만듭니다.
+
+    승인 화면에서 a(승인), e(수정), r(거부)를 고릅니다. 승인 전에는 GitHub에 쓰지 않습니다.
+    도중에 끝내면(Ctrl+C) 승인 대기로 남고 `j2a resume <요청 ID>`로 이어 갈 수 있습니다.
+    PR을 만들었거나 거부했으면 종료 코드 0, 변환·확인·PR 생성에 실패하면 1입니다.
+    """
+    settings = load_settings()
+    setup_logging(settings)
+    log_event("cli.pr", input=jenkinsfile.name, lib=str(lib) if lib else None)
+    repo_name = normalize_repo(repo)
+    if repo_name is None:
+        typer.echo(f"저장소는 owner/repo 형식이어야 합니다: {repo}", err=True)
+        raise typer.Exit(code=1)
+    try:
+        normalize_name(name)
+    except InvalidName as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    shared_lib = None
+    if lib is not None:
+        try:
+            shared_lib = load_shared_lib(lib)
+        except SharedLibError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(code=1) from exc
+    try:
+        ensure_index_current(settings.chroma_persist_dir)
+    except IndexOutdated as exc:
+        log_event("index.outdated", error=str(exc))
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    try:
+        settings.require("bedrock", "actionlint", "github")
+        check_tool_names(settings.github_tools)
+    except ConfigError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    reviewer = (reviewer or getpass.getuser()).strip()
+
+    with open_checkpointer(settings.checkpoint_db) as saver:
+        graph = build_graph(checkpointer=saver)
+        state: dict = {}
+        try:
+            state = run_pr(
+                jenkinsfile.read_text(encoding="utf-8"),
+                repo_name,
+                graph,
+                base=base,
+                name=name,
+                shared_lib=shared_lib,
+            )
+            state = review_loop(graph, state, reviewer)
+        except GuideIndexMissing as exc:
+            typer.echo(f"{exc} 먼저 `j2a index`를 실행하세요.", err=True)
+            raise typer.Exit(code=1) from exc
+        except (typer.Abort, KeyboardInterrupt) as exc:
+            request_id = state.get("request_id")
+            if request_id and review_view(state) is not None:
+                log_event("review.left_waiting")
+                typer.echo(
+                    f"\n승인 대기로 남겨 둡니다. `j2a resume {request_id}`로 이어 갈 수 있습니다.",
+                    err=True,
+                )
+            raise typer.Exit(code=1) from exc
+
+    save_conversion(state, jenkinsfile.name, "cli")
+    if output is not None and state.get("result") is not None:
+        save_outputs(state, output)
+    status = state.get("pr_status")
+    if status in ("created", "rejected"):
+        typer.echo(mask(state.get("answer") or ""))
+        return
+    if status == "failed":
+        typer.echo(mask(state.get("answer") or "PR 요청이 실패했습니다."), err=True)
+    else:
+        typer.echo(build_report(state), err=True)
+    raise typer.Exit(code=1)

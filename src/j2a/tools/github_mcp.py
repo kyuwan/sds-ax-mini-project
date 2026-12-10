@@ -15,14 +15,18 @@ GitHub tool은 코드 노드만 쓴다. LLM 서브 에이전트(Converter, QA)�
 """
 
 import asyncio
+import logging
+import tempfile
 import time
-from collections.abc import Iterable
+from collections.abc import AsyncIterator, Iterable
+from contextlib import asynccontextmanager
 from typing import Any, Protocol
 
 from langchain_core.tools import BaseTool
-from langchain_mcp_adapters.sessions import StdioConnection, create_session
+from langchain_mcp_adapters.sessions import StdioConnection
 from langchain_mcp_adapters.tools import load_mcp_tools
-from mcp.client.stdio import get_default_environment
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import get_default_environment, stdio_client
 
 from j2a.config import ConfigError, Settings, load_settings
 from j2a.logging_setup import log_event
@@ -102,6 +106,36 @@ def server_connection(settings: Settings, names: Iterable[str]) -> StdioConnecti
     }
 
 
+SERVER_LOG_TAIL = 1000
+
+
+@asynccontextmanager
+async def open_session(connection: StdioConnection) -> AsyncIterator[ClientSession]:
+    """서버를 띄워 초기화한 세션을 연다.
+
+    서버 자체 로그(stderr)는 마스킹을 거치지 않으므로 화면에 내보내지 않고 임시 파일로 받는다.
+    실패했을 때만 끝부분을 우리 로그(마스킹 필터 적용)에 남긴다.
+    """
+    params = StdioServerParameters(
+        command=connection["command"], args=connection["args"], env=connection.get("env")
+    )
+    with tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as errlog:
+        try:
+            async with (
+                stdio_client(params, errlog=errlog) as (read, write),
+                ClientSession(read, write) as session,
+            ):
+                await session.initialize()
+                yield session
+        except BaseException:
+            errlog.flush()
+            errlog.seek(0)
+            tail = errlog.read()[-SERVER_LOG_TAIL:]
+            if tail.strip():
+                log_event("github.server_stderr", level=logging.WARNING, tail=tail)
+            raise
+
+
 def _content_text(content: Any) -> str:
     """tool 결과(문자열 또는 콘텐츠 블록 목록)를 텍스트 하나로 합친다."""
     if isinstance(content, str):
@@ -115,6 +149,13 @@ def _content_text(content: Any) -> str:
                 parts.append(block)
         return "\n".join(parts)
     return str(content)
+
+
+def _root_cause(exc: BaseException) -> BaseException:
+    """세션 TaskGroup이 감싼 예외 묶음에서 실제 오류(tool 오류 메시지)를 꺼낸다."""
+    while isinstance(exc, BaseExceptionGroup) and exc.exceptions:
+        exc = exc.exceptions[0]
+    return exc
 
 
 class GitHubMCP:
@@ -138,8 +179,7 @@ class GitHubMCP:
         return await load_mcp_tools(session, handle_tool_errors=False)
 
     async def _list_server_names(self) -> list[str]:
-        async with create_session(self._connection()) as session:
-            await session.initialize()
+        async with open_session(self._connection()) as session:
             return [t.name for t in await self._server_tools(session)]
 
     def server_tool_names(self) -> list[str]:
@@ -151,8 +191,7 @@ class GitHubMCP:
         return [n for n in self.server_tool_names() if n in self.scope]
 
     async def _call(self, name: str, args: dict[str, Any]) -> str:
-        async with create_session(self._connection()) as session:
-            await session.initialize()
+        async with open_session(self._connection()) as session:
             tools = filter_tools(await self._server_tools(session), self.scope)
             tool = next((t for t in tools if t.name == name), None)
             if tool is None:
@@ -170,15 +209,16 @@ class GitHubMCP:
         except GitHubToolDenied:
             raise
         except Exception as exc:
+            cause = _root_cause(exc)
             log_event(
                 "github.call",
                 tool=name,
                 arg_keys=sorted(args),
                 ok=False,
-                error=type(exc).__name__,
+                error=type(cause).__name__,
                 ms=round((time.monotonic() - started) * 1000),
             )
-            raise GitHubToolError(mask(f"GitHub tool `{name}` 호출 실패: {exc}")) from exc
+            raise GitHubToolError(mask(f"GitHub tool `{name}` 호출 실패: {cause}")) from exc
         log_event(
             "github.call",
             tool=name,
