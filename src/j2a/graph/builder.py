@@ -14,6 +14,7 @@ START → 입력 마스킹 → Guard(의도를 미리 정했으면 건너뜀) �
 """
 
 import uuid
+from dataclasses import dataclass
 from typing import Literal
 
 from langgraph.graph import END, START, StateGraph
@@ -317,6 +318,61 @@ def resume_pr(request_id: str, decision: dict, graph) -> J2AState:
             attempts=final.get("attempts", 0),
         )
     return final
+
+
+@dataclass(frozen=True)
+class PendingRequest:
+    """승인 대기 요청 한 건 (`j2a resume` 목록, UI 승인 대기 탭)."""
+
+    request_id: str
+    repo: str
+    requested_at: str  # 요청의 첫 checkpoint 시각 (ISO 8601, UTC)
+    branch: str | None
+    path: str | None
+
+
+def list_pending(graph) -> list[PendingRequest]:
+    """checkpointer에서 Human Review(`interrupt`)에 멈춰 있는 요청을 최신순으로 돌려준다.
+
+    graph는 checkpointer를 붙여 만든 것이어야 한다. 멈춤 여부는 graph.get_state로 판단한다.
+    """
+    first_ts: dict[str, str] = {}
+    for item in graph.checkpointer.list(None):
+        configurable = item.config["configurable"]
+        if configurable.get("checkpoint_ns"):
+            continue
+        # 목록은 최신순이므로 같은 thread의 마지막 항목이 첫 checkpoint다
+        first_ts[configurable["thread_id"]] = item.checkpoint["ts"]
+    pending = []
+    for thread_id, ts in first_ts.items():
+        snapshot = graph.get_state(thread_config(thread_id))
+        if "human_review" not in snapshot.next or not snapshot.interrupts:
+            continue
+        values = snapshot.values
+        target = values.get("pr_target") or {}
+        pending.append(
+            PendingRequest(
+                request_id=thread_id,
+                repo=mask(values.get("repo") or ""),
+                requested_at=ts,
+                branch=target.get("branch"),
+                path=target.get("path"),
+            )
+        )
+    return sorted(pending, key=lambda p: p.requested_at, reverse=True)
+
+
+def load_pending(request_id: str, graph) -> J2AState | None:
+    """승인 대기 요청의 현재 상태. `run_pr`·`resume_pr` 결과처럼 `__interrupt__`를 담는다.
+
+    Human Review에 멈춰 있지 않으면 None.
+    """
+    snapshot = graph.get_state(thread_config(request_id))
+    if "human_review" not in snapshot.next or not snapshot.interrupts:
+        return None
+    state = dict(snapshot.values)
+    state["__interrupt__"] = list(snapshot.interrupts)
+    return state  # type: ignore[return-value]
 
 
 def review_view(final: J2AState) -> dict | None:

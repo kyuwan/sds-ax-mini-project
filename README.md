@@ -5,7 +5,7 @@ Jenkinsfile을 GitHub Actions 워크플로로 변환하고, 사람의 승인을 
 - 서비스 명세: [SERVICE.md](SERVICE.md)
 - 개발 규칙과 코드 구조: [CLAUDE.md](CLAUDE.md)
 
-> 현재 상태: 2단계까지 구현했고, 3단계는 `j2a pr`까지 만들었습니다. `j2a resume`·`j2a eval`과 UI PR 생성·승인 대기 탭은 구현 전입니다.
+> 현재 상태: 2단계까지 구현했고, 3단계는 `j2a pr`·`j2a resume`까지 만들었습니다. `j2a eval`과 UI PR 생성·승인 대기 탭은 구현 전입니다.
 
 ## 준비
 
@@ -28,7 +28,7 @@ Jenkinsfile을 GitHub Actions 워크플로로 변환하고, 사람의 승인을 
 j2a index                                        # 가이드 색인 + allowlist 생성
 j2a convert Jenkinsfile [--lib ./shared-lib] -o ci.yml  # 변환 → ci.yml + ci.report.md (SL 소스는 선택)
 j2a pr Jenkinsfile --repo owner/repo [--base main] [--name ci] [-o ci.yml]  # 변환 → 승인 → PR
-j2a resume <request_id>                          # 승인 대기 요청 이어서 진행 (3단계, 구현 전)
+j2a resume [request_id]                          # 승인 대기 목록, ID를 주면 이어서 진행
 j2a ask "withCredentials는 Actions에서 어떻게 써?"
 j2a eval                                         # 평가 (4단계, 구현 전)
 uv run streamlit run ui/app.py                   # 웹 UI → http://localhost:8501
@@ -41,3 +41,4 @@ uv run streamlit run ui/app.py                   # 웹 UI → http://localhost:8
   - `[e]`는 yml·PR 본문을 에디터(`VISUAL`/`EDITOR`, 없으면 Windows는 notepad)로 열거나 제목·이름을 고칩니다. 고친 yml은 수정 검증을 다시 거칩니다.
   - 결정자 이름은 `--reviewer`(기본: OS 사용자 이름)입니다. 결과는 `history/`에 남고, `-o`를 주면 그 경로에도 yml과 보고서를 씁니다.
   - 승인 화면에서 끝내면(Ctrl+C) 승인 대기로 남습니다(`checkpoints/`).
+- `j2a resume`은 승인 대기 목록(요청 ID, 저장소, 요청 시각, 브랜치)을 보여 줍니다. `j2a resume <요청 ID>`는 같은 승인 화면을 다시 띄우고 `j2a pr`과 같이 결정을 받습니다(`--reviewer`, `-o`도 같음).
