@@ -2,7 +2,6 @@
 .env
 .env.*
 !.env.example
-. env
 
 # Python / venv
 .venv/
@@ -24,6 +23,9 @@ eval/results/
 
 # 로컬 바이너리 (github-mcp-server, actionlint)
 bin/
+
+# 개인 참고용 코드
+ref/
 
 # 도구/에디터
 .ouroboros/

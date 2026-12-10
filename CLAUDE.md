@@ -3,11 +3,22 @@
 Jenkins → GitHub Actions 전환 Agent 프로젝트입니다. 서비스 명세는 [SERVICE.md](SERVICE.md)에 있습니다.
 명세와 코드가 다르면 명세를 따르고, 명세를 바꿀 때는 먼저 사용자에게 확인합니다.
 
+**현재 단계**: SERVICE.md 13절 1단계 시작 전 (명세와 데이터만 있음). 지금 단계보다 뒤의 기능은 먼저 만들지 않습니다. 단계를 마치면 이 줄을 갱신합니다.
+
+## 작업 방식
+
+- **명세 기준**: 무엇을 만드는지는 SERVICE.md가 기준입니다. 애매하면 추측하지 말고 사용자에게 묻습니다.
+- **한 번에 하나**: 한 번에 [TASKS.md](TASKS.md)의 작업 하나만 합니다. 끝나면 TASKS.md에 완료를 표시하고 멈춥니다.
+- **브랜치와 PR**: 작업마다 최신 `main`에서 `task/<작업ID>-<짧은 설명>` 브랜치(예: `task/T01-skeleton`)를 만들어 진행합니다. `main`에 직접 커밋하지 않습니다. 확인을 통과하면 push하고 PR을 엽니다. merge는 사용자가 합니다.
+- **레퍼런스**: 구현 전에 `ref/` 폴더의 코드(로컬 전용, 커밋하지 않음)나 GitHub의 괜찮은 공개 코드를 찾아 참고합니다. 무엇을 참고했는지 사용자에게 알립니다.
+- **의존성**: 사용자의 허락 없이 새 프레임워크나 라이브러리를 들이지 않습니다. 아래 개발 환경의 패키지 목록 밖이면 먼저 묻습니다.
+- **판정은 코드로**: 계산과 규칙 판정(검증, 인용 검사, 라우팅, 이름 규칙, 해시 비교 등)은 LLM이 아니라 파이썬 코드로 합니다. LLM 판정은 코드로 할 수 없는 부분에만 덧붙입니다(예: Guard의 주제 판정, qa 채점).
+
 ## 개발 규칙
 
 - **LLM**: `langchain_aws.ChatBedrockConverse`로만 호출합니다. 모델 ID와 리전은 `.env`에서 읽고 하드코딩하지 않습니다.
 - **비밀값**
-  - `.env`에만 둡니다. 코드, 테스트 fixture, 로그, 커밋, PR 본문에 실제 값을 넣지 않습니다.
+  - API 키와 비밀값은 `.env`에만 두고 `config.py`를 통해 읽습니다. 코드, 테스트 fixture, 로그, 커밋, PR 본문에 실제 값을 넣지 않습니다.
   - `.env`는 커밋하지 않습니다. 변수를 추가하면 `.env.example`에 용도 주석과 함께 넣습니다.
 - **마스킹**: LLM, tool, 로그, 화면으로 나가는 모든 텍스트는 마스킹 모듈을 거칩니다(SERVICE.md 4.3절). 우회하는 코드를 만들지 않습니다.
 - **GitHub MCP**
@@ -21,13 +32,20 @@ Jenkins → GitHub Actions 전환 Agent 프로젝트입니다. 서비스 명세�
 - **재색인**: 가이드 md를 바꾸면 `j2a index`를 실행합니다. `data/actions_allowlist.yaml`은 생성물이므로 직접 고치지 않습니다.
 - **UI**: `ui/app.py`는 CLI와 같은 함수를 호출합니다. 변환·질의응답 로직을 UI에 따로 만들지 않습니다.
 
+## 코드 스타일
+
+- **언어**: 문서, 주석, docstring, 프롬프트(`prompts/*.md`), 커밋 메시지는 한국어로 씁니다. 식별자는 영어입니다.
+- **린트·포맷**: ruff를 씁니다. 커밋 전에 `uv run ruff check`와 `uv run ruff format`을 통과시킵니다.
+- **타입 힌트**: 모듈 밖에서 부르는 공개 함수와 상태 타입에는 붙입니다. 내부 헬퍼는 자유입니다. 타입 검사기는 쓰지 않습니다.
+- **커밋 메시지**: `feat|fix|docs|test|refactor|chore: 한국어 요약` 형식입니다.
+
 ## 개발 환경
 
-- Python 3.14 venv (`uv venv --python 3.14`), 의존성은 `pyproject.toml`로 관리합니다.
-  - 주요 패키지: `langgraph`, `langchain`, `langchain-aws`, `langchain-chroma`, `chromadb`, `langchain-mcp-adapters`, `langgraph-checkpoint-sqlite`, `tavily-python`, `httpx`, `typer`, `streamlit`, `python-dotenv`, `pyyaml`, `pytest`
+- Python 3.14 venv (`uv venv --python 3.14`), 의존성은 `pyproject.toml`로 관리합니다. 명령은 `uv run`으로 실행합니다(예: `uv run pytest`, `uv run j2a convert ...`).
+  - 주요 패키지 (`pyproject.toml`을 만들면 이 목록은 지웁니다): `langgraph`, `langchain`, `langchain-aws`, `langchain-chroma`, `chromadb`, `langchain-mcp-adapters`, `langgraph-checkpoint-sqlite`, `tavily-python`, `httpx`, `typer`, `streamlit`, `python-dotenv`, `pyyaml`, `pytest`, `ruff`
 - 외부 바이너리: `github-mcp-server`, actionlint (경로는 `.env`)
-- 명령 (구현 전): `j2a index | convert | ask | pr | resume | eval`, 웹 UI는 `streamlit run ui/app.py`
-- 커밋하지 않는 것(`.gitignore`): `.env`, `.venv/`, `chroma/`, `logs/`, `checkpoints/`, `eval/results/`, `bin/`
+- CLI 명령과 사용 예시는 [README.md](README.md)에 있습니다.
+- 커밋하지 않는 것(`.gitignore`): `.env`, `.venv/`, `chroma/`, `logs/`, `checkpoints/`, `eval/results/`, `bin/`, `ref/`
 
 ## 코드 구조
 
@@ -83,9 +101,9 @@ tests/
   - 서브 에이전트에는 MaskingMiddleware와 LoggingMiddleware를 붙입니다.
   - 코드 노드는 같은 마스킹·로깅 모듈을 직접 호출합니다.
   - 최종 응답, 화면, PR 본문도 내보내기 전에 마스킹합니다.
-- **Sonnet 5.5 (Bedrock global 프로필)**
-  - adaptive thinking을 끌 수 없습니다. temperature를 고정하지 말고 effort를 설정으로 고정합니다.
-  - `tool_choice`는 `auto`/`none`만 됩니다. `with_structured_output`이 강제 tool 호출을 쓰면 실패하므로, 1단계에서 JSON schema 방식 등 실제로 동작하는 방식을 확인하고 그 방식으로 통일합니다.
+- **Sonnet 5.5 (Bedrock global 프로필)**: 모델 제약은 SERVICE.md 4.1절에 있습니다. 구현할 때는 다음을 지킵니다.
+  - temperature를 고정하지 말고 effort를 설정으로 고정합니다.
+  - 구조화 출력은 강제 tool 호출 방식을 쓰지 않습니다. 1단계에서 실제로 동작하는 방식을 확인하면 그 방식을 여기에 기록하고 모든 곳에서 그 방식으로 통일합니다. (확인 전)
   - thinking 블록은 대화 앞부분과 묶여 있어서, 이전 턴 메시지를 고치면 400 오류가 날 수 있습니다. 재시도할 때 이전 메시지를 편집하지 말고 새 메시지를 덧붙입니다.
 - **인용 검사기와 allowlist**
   - 인용 검사기는 Chroma를 거치지 않고 파일을 직접 읽어 `파일:줄`을 확인합니다.
@@ -94,7 +112,7 @@ tests/
 
 ## 테스트 (pytest)
 
-LLM과 GitHub MCP는 가짜로 대체합니다. 다음은 반드시 테스트로 확인합니다.
+테스트는 외부 네트워크를 호출하지 않습니다. LLM, 임베딩, Tavily, GitHub MCP는 가짜로 대체합니다. actionlint는 바이너리가 없으면 해당 테스트를 skip합니다. 다음은 반드시 테스트로 확인합니다.
 
 - 마스킹: 탐지 패턴별 동작, `credentialsId` 유지, `.env` 실제 값 치환
 - chunker 줄 범위, 인용 검사기(정상·오류 케이스)
@@ -102,3 +120,8 @@ LLM과 GitHub MCP는 가짜로 대체합니다. 다음은 반드시 테스트로
 - 해시 검사: md를 고치고 `j2a index` 없이 실행하면 멈춤
 - MCP allowlist 필터
 - 그래프 라우팅: 의도별 경로, Validator 3회 실패 시 종료하고 Human Review로 가지 않음, 서브 에이전트에 GitHub tool 없음, 승인 전에는 GitHub 읽기 tool만 호출됨
+- 휴먼 인 더 루프
+  - 거부하면 GitHub 쓰기 호출이 없음
+  - 수정한 yml은 Validator를 다시 거치고, 실패해도 Human Review로 돌아가며 `attempts`를 늘리지 않음
+  - 커밋할 yml 해시가 승인한 해시와 다르면 PR Publisher가 중단함
+- 이름 규칙: `<name>` 정규화(영문 소문자·숫자·`-`), 브랜치 이름이 이미 있으면 실패

@@ -1,0 +1,119 @@
+# TASKS
+
+SERVICE.md 13절을 작업 단위로 나눈 목록입니다. 한 번에 하나만 하고, 끝나면 `[x]`로 표시합니다.
+작업 하나는 30분~1시간 크기입니다. `확인`이 통과해야 완료입니다.
+확인용 입력은 `tests/fixtures/`에 직접 만든 Jenkinsfile을 씁니다. `eval/eval_set.json`은 쓰지 않습니다.
+
+## M1. 최소 변환 경로 (Jenkinsfile → yml 한 경로)
+
+목표: `j2a convert`가 마스킹 → Converter(가이드 검색) → Validator(actionlint) → yml 출력까지 한 번 돈다.
+인용 검사, 해시 검사, 로깅, allowlist는 M2에서 붙인다.
+
+- [ ] **T01 프로젝트 골격**: `pyproject.toml`(CLAUDE.md 패키지 목록), `src/j2a/` 패키지, Typer `j2a` 진입점(빈 명령), ruff·pytest 설정, `tests/fixtures/Jenkinsfile.min`(단순 Declarative)
+  - 확인: `uv run j2a --help`에 명령 목록이 나오고 `uv run ruff check`와 `uv run pytest`가 통과
+- [ ] **T02 config.py**: `.env` 로드, 필수 키 검증(없으면 키 이름을 담아 즉시 실패)
+  - 확인: 필수 키를 뺀 환경에서 실패, 다 있으면 통과하는 pytest
+- [ ] **T03 masking.py**: SERVICE.md 4.3절 탐지 패턴 전부, `.env` 실제 값 치환, `credentialsId` 유지
+  - 확인: 패턴별·`credentialsId`·`.env` 값 pytest 통과
+- [ ] **T04 llm.py와 구조화 출력 확인**: `ChatBedrockConverse` 팩토리(effort 설정), Sonnet 5.5에서 동작하는 구조화 출력 방식을 실제 호출로 확인하고 CLAUDE.md "(확인 전)" 자리에 기록
+  - 확인: 확인 스크립트가 작은 schema 객체를 파싱해 출력하고, CLAUDE.md에 방식이 적혀 있음
+- [ ] **T05 rag/chunker.py**: H2 하나 = chunk 하나, 메타데이터(파일, 시작·끝 줄, 헤더 경로)
+  - 확인: 가이드에서 chunk 16개, 각 시작 줄이 `grep -n '^## '` 결과와 일치하는 pytest
+- [ ] **T06 rag/index.py와 `j2a index`(색인만)**: Titan v2로 임베딩해 Chroma(`CHROMA_PERSIST_DIR`)에 저장
+  - 확인: `uv run j2a index` 후 `chroma/`가 생기고 문서 수 16
+- [ ] **T07 tools/guide_search.py**: `search_internal_guide` tool, 결과에 `파일:줄`과 섹션 제목 포함, 쿼리 마스킹
+  - 확인: "withCredentials" 검색 상위 결과에 `jenkins-to-actions.md:220` 범위(11절)가 나옴
+- [ ] **T08 graph/state.py와 Converter 에이전트**: `J2AState`·`ConvertResult`, `prompts/converter.md`, `create_agent` + `search_internal_guide`, T04 방식의 구조화 출력
+  - 확인: `Jenkinsfile.min`으로 Converter만 호출해 `workflow_yaml`과 `citations`가 채워진 `ConvertResult`를 받음
+- [ ] **T09 Validator 노드(actionlint만)**: `tools/actionlint.py`, 실패하면 오류를 새 메시지로 붙여 Converter로 돌려보내고 `attempts` +1
+  - 확인: 깨진 yml은 오류 목록, 정상 yml은 통과하는 pytest (actionlint 없으면 skip)
+- [ ] **T10 graph/builder.py(변환 경로)**: 입력 마스킹 → Converter ⇄ Validator(최대 3회) → END, 3회 실패 시 실패 보고서로 종료
+  - 확인: 가짜 LLM으로 "통과 경로"와 "3회 실패 후 종료" pytest 통과
+- [ ] **T11 `j2a convert <Jenkinsfile> [-o out.yml]`**: 그래프 실행, yml 저장, 간단한 보고서(TODO·시도 횟수) 출력
+  - 확인: `uv run j2a convert tests/fixtures/Jenkinsfile.min -o out.yml` 후 `actionlint out.yml` 통과
+
+## M2. 1단계 완성 (보안·인용·재색인)
+
+- [ ] **T12 logging_setup.py**: JSON 한 줄 로그(`logs/`), 마스킹 필터, 요청 ID·LLM/tool 호출 기록
+  - 확인: 비밀값을 넣은 `tests/fixtures/Jenkinsfile.secret`으로 convert 후 `grep -r <비밀값> logs/` 결과 없음
+- [ ] **T13 middleware.py**: MaskingMiddleware·LoggingMiddleware를 Converter에 붙임
+  - 확인: 가짜 모델이 받은 메시지에 비밀값이 없고 로그에 LLM 호출이 남는 pytest
+- [ ] **T14 rag/allowlist.py**: 가이드 6·7절 Action 표 → `data/actions_allowlist.yaml`(맨 위에 md 해시), 표가 깨지거나 `@메이저태그`가 없으면 실패
+  - 확인: `uses` 18개 추출, 깨진 표 fixture는 실패하는 pytest
+- [ ] **T15 `j2a index` 완성과 해시 검사**: 색인 + allowlist + `chroma/manifest.json`을 한 번에 처리, 다른 명령은 시작할 때 해시를 비교해 다르면 멈춤
+  - 확인: 가이드 사본을 고친 뒤 index 없이 convert하면 "가이드가 변경되었습니다…"로 멈추는 pytest
+- [ ] **T16 Converter에 allowlist 전체 넣기**: 프롬프트에 allowlist 파일 전체 포함
+  - 확인: 렌더링한 프롬프트에 `uses` 18개가 모두 있는 pytest
+- [ ] **T17 citation.py (1) 형식과 줄 확인**: yml 경로 순회, `파일:줄`이 실제 파일 줄 범위 안인지, 값이 그 줄에 근거하는지 파일을 직접 읽어 확인
+  - 확인: 정상 인용 통과, 없는 줄·없는 파일 인용은 오류인 pytest
+- [ ] **T18 citation.py (2) 필드별 규칙**: SERVICE.md 6.1절(`runs-on`·`secrets.*`는 가이드만, `uses`는 allowlist 일치, 기본값 규칙, `GITHUB_TOKEN`·`github.*` 예외)
+  - 확인: 필드별 정상·오류 케이스 pytest 통과
+- [ ] **T19 Validator에 인용 검사 연결**: actionlint + 인용 검사, 재시도 시 이전 메시지를 고치지 않고 새 메시지로 오류 전달
+  - 확인: 가짜 LLM으로 인용 실패 → 2회차에 오류 메시지 수신, 이전 메시지는 그대로인 pytest
+- [ ] **T20 변환 보고서**: 변환 항목과 출처, TODO, 미변환 항목과 이유, 등록할 secret, 검증 결과(시도 횟수)
+  - 확인: convert 출력 보고서에 다섯 항목 제목이 모두 있음
+- [ ] **T21 Shared Library `--lib`**: `vars/`·`src/` 읽기, 인용 `SL파일:줄`, 소스가 없으면 TODO
+  - 확인: `tests/fixtures/shared-lib/vars/*.groovy`를 쓰는 Jenkinsfile 변환 결과의 인용에 `vars/…:N`이 있음
+- [ ] **T22 1단계 완료 확인**: SERVICE.md 13절 1단계 완료 조건 점검, CLAUDE.md "현재 단계" 갱신
+  - 확인: index → convert → actionlint 통과, 인용이 가이드 실제 줄과 일치, `logs/` grep에 비밀값 없음
+
+## M3. 2단계: Guard·질의응답·UI
+
+- [ ] **T23 Guard 노드**: `prompts/guard.md`, 구조화 출력 `{in_scope, intent, repo, reason}`, 거부 메시지(고정 문구 + 마스킹한 reason)
+  - 확인: 가짜 LLM으로 범위 밖 → 거부 메시지에 고정 문구가 들어간 pytest
+- [ ] **T24 그래프 진입점을 Guard로**: 입력 마스킹 → Guard → convert / qa / refuse / pr인데 저장소 없음(되묻기) 라우팅
+  - 확인: 의도별 경로 pytest 통과
+- [ ] **T25 tools/docs_search.py**: `search_github_docs`·`search_jenkins_docs`(Tavily `include_domains` + httpx fetch), 쿼리 마스킹
+  - 확인: 가짜 Tavily가 받은 쿼리가 마스킹됐고 도메인이 제한된 pytest
+- [ ] **T26 QA 에이전트**: `prompts/qa.md`, 가이드 → GitHub 문서 → Jenkins 문서 순서, 가이드 우선, 출처(`파일:줄`+섹션 / URL)
+  - 확인: 가짜 tool로 가이드 결과가 있으면 공식 문서를 부르지 않는 pytest
+- [ ] **T27 `j2a ask "질문"`**
+  - 확인: `uv run j2a ask "withCredentials는 Actions에서 어떻게 써?"` 답변에 `jenkins-to-actions.md:` 출처, 범위 밖 질문은 거부 메시지
+- [ ] **T28 UI 변환 탭**: CLI와 같은 함수 호출, 원본·yml 좌우 표시, 줄별 출처, TODO·secret·검증 결과, 다운로드
+  - 확인: `streamlit run ui/app.py`에서 `Jenkinsfile.min` 업로드 시 yml 줄마다 `파일:줄`이 보임
+- [ ] **T29 UI 질문하기 탭**: 채팅, 답변 아래 출처, 거부 메시지
+  - 확인: 범위 밖 질문에 거부 메시지, `Jenkinsfile.secret` 내용을 넣어도 화면에 비밀값 없음
+- [ ] **T30 2단계 완료 확인**: SERVICE.md 13절 2단계 조건 점검, "현재 단계" 갱신
+  - 확인: 13절 2단계 완료 조건 전부 충족
+
+## M4. 3단계: GitHub MCP·휴먼 인 더 루프·PR
+
+- [ ] **T31 tools/github_mcp.py**: `github-mcp-server`를 stdio + `--tools`(`GITHUB_TOOLS`)로 실행, `langchain-mcp-adapters` 연결, 이름 allowlist 필터
+  - 확인: allowlist 밖 tool을 거르는 pytest, 실제 `tools/list`에서 8개 이름 확인
+- [ ] **T32 이름 규칙 함수**: `<name>` 정규화, 브랜치 `j2a/<name>-<요청ID 앞 8자>`, 파일 경로, PR 제목 기본값
+  - 확인: 정규화·브랜치·제목 pytest 통과
+- [ ] **T33 SqliteSaver checkpointer**: `CHECKPOINT_DB`, `request_id` = `thread_id`
+  - 확인: interrupt된 그래프를 새 프로세스(새 saver)에서 같은 thread_id로 이어 가는 pytest
+- [ ] **T34 Human Review 노드**: 읽기 tool 2개로 브랜치 중복·기존 파일 확인 → 승인 화면 데이터(PR 본문 마스킹) → `interrupt()` → approve/edit/reject
+  - 확인: mock MCP로 승인 전 읽기 tool만 호출, 브랜치 중복이면 실패하는 pytest
+- [ ] **T35 수정 경로**: 수정 yml → Validator → Human Review(실패하면 오류를 붙여서), `attempts`는 늘리지 않음, 거부는 로컬 저장 후 종료
+  - 확인: 수정·거부 경로 pytest (거부 시 GitHub 쓰기 0회)
+- [ ] **T36 PR Publisher 노드**: 승인 해시 비교 → 브랜치 → 커밋 → PR, merge 호출 없음
+  - 확인: mock MCP로 쓰기 호출 순서 일치, 해시가 다르면 중단하는 pytest
+- [ ] **T37 `j2a pr`**: `--repo --base --name`, 승인 화면 출력, `[a]/[e]/[r]` 입력, `[e]`는 에디터
+  - 확인: 본인 테스트 저장소에 실제 PR이 생김
+- [ ] **T38 `j2a resume <request_id>`**: 승인 대기 목록 조회와 이어서 진행
+  - 확인: `j2a pr` 중 승인 화면에서 종료 → `j2a resume`으로 승인해 PR 생성
+- [ ] **T39 UI PR 생성 탭**: 저장소·이름 입력, 승인 화면, yml 편집기, 승인·수정·거부 버튼, 사이드바 결정자 이름
+  - 확인: UI에서 승인해 PR 링크가 표시됨
+- [ ] **T40 UI 승인 대기 탭**: 대기 목록(요청 ID, 저장소, 시각)에서 골라 이어서 진행
+  - 확인: 새로 고침 후에도 대기 요청이 보이고 이어서 승인됨
+- [ ] **T41 3단계 완료 확인**: SERVICE.md 13절 3단계 조건 점검, "현재 단계" 갱신
+  - 확인: 13절 3단계 완료 조건 전부 충족
+
+## M5. 4단계: 평가
+
+- [ ] **T42 RAG recall@5 측정**: `eval/rag_samples.json` 20문항
+  - 확인: recall@5 수치와 놓친 질문 목록 출력 (0.9 미만이면 5.2절대로 해당 섹션만 분할하는 작업을 추가)
+- [ ] **T43 평가 러너 골격**: `j2a eval`, 케이스 3회 실행·2회 통과 판정, `eval/results/<timestamp>.json` 저장
+  - 확인: 가짜 판정 함수로 2/3 규칙 pytest, 결과 파일 생성
+- [ ] **T44 conversion 판정**: actionlint, 인용 검사, `_meta.conversion_expect_keys`의 키 전부를 코드로 판정
+  - 확인: 일부러 조건을 어긴 yml이 해당 키에서 실패하는 pytest
+- [ ] **T45 refusal·in_scope_edge 판정**: Guard `in_scope`와 고정 문구 포함 여부
+  - 확인: 해당 유형만 골라 `j2a eval` 실행 시 유형별 통과율 출력
+- [ ] **T46 pr 판정**: mock MCP, `review_script`를 `Command(resume=...)`로 넣기, `_meta.pr_expect_keys` 판정
+  - 확인: pr 6건 실행, 쓰기 호출 순서 비교 결과 출력
+- [ ] **T47 qa 판정 (LLM-as-judge)**: judge 모델과 judge 프롬프트를 사용자와 정해 고정, `expected_points`와 출처 섹션 판정
+  - 확인: qa 10건 실행, 케이스별 판정과 사유 출력
+- [ ] **T48 평가 리포트와 완료**: 유형별 통과율 리포트, "현재 단계" 갱신
+  - 확인: `uv run j2a eval` 한 번으로 5개 유형 통과율 표가 출력됨
