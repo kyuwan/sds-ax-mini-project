@@ -21,7 +21,7 @@
   - 반드시 2절의 사내 self-hosted runner 라벨을 씁니다.
 - **Action**
   - 쓸 수 있는 Action은 6절(사내 inner-actions)과 7절(공개 Action)에 적힌 것뿐입니다.
-  - 버전은 메이저 태그로 고정합니다. 예: `@v2`
+  - 버전은 6·7절 표에 적힌 ref(태그나 브랜치)를 그대로 씁니다. 커밋 SHA는 쓰지 않습니다. 예: `@v2`
 - **워크플로 파일**
   - 위치는 `.github/workflows/`입니다.
   - 파일 이름은 Jenkins job 이름을 소문자 kebab-case로 바꾼 것입니다. 예: `Build-And-Test` → `build-and-test.yml`

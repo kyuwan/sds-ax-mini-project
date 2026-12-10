@@ -1,6 +1,6 @@
 # 자동 생성 파일입니다. 직접 고치지 말고 `j2a index`를 실행하세요. 원본은 가이드 md입니다.
 guide_sha256:
-  data/guide/jenkins-to-actions.md: a2b894eb5a604d4f3c76f84e8c87fde137117aa613e7da133009ca52d36eccb4
+  data/guide/jenkins-to-actions.md: bff348a4cf0a590ac40693ed7464b8abb054fe453334093fdf7c89265e999b2e
 actions:
 - uses: inner-actions/setup-mirror@v1
   source: data/guide/jenkins-to-actions.md:111
