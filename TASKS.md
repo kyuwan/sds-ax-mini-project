@@ -36,7 +36,7 @@ SERVICE.md 13절을 작업 단위로 나눈 목록입니다. 한 번에 하나�
 
 - [x] **T12 logging_setup.py**: JSON 한 줄 로그(`logs/`), 마스킹 필터, 요청 ID·LLM/tool 호출 기록
   - 확인: 비밀값을 넣은 `tests/fixtures/Jenkinsfile.secret`으로 convert 후 `grep -r <비밀값> logs/` 결과 없음
-- [ ] **T13 middleware.py**: MaskingMiddleware·LoggingMiddleware를 Converter에 붙임
+- [x] **T13 middleware.py**: MaskingMiddleware·LoggingMiddleware를 Converter에 붙임
   - 확인: 가짜 모델이 받은 메시지에 비밀값이 없고 로그에 LLM 호출이 남는 pytest
 - [ ] **T14 rag/allowlist.py**: 가이드 6·7절 Action 표 → `data/actions_allowlist.yaml`(맨 위에 md 해시), 표가 깨지거나 `@메이저태그`가 없으면 실패
   - 확인: `uses` 18개 추출, 깨진 표 fixture는 실패하는 pytest
