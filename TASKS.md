@@ -13,7 +13,7 @@ SERVICE.md 13절을 작업 단위로 나눈 목록입니다. 한 번에 하나�
   - 확인: `uv run j2a --help`에 명령 목록이 나오고 `uv run ruff check`와 `uv run pytest`가 통과
 - [x] **T02 config.py**: `.env` 로드, 필수 키 검증(없으면 키 이름을 담아 즉시 실패)
   - 확인: 필수 키를 뺀 환경에서 실패, 다 있으면 통과하는 pytest
-- [ ] **T03 masking.py**: SERVICE.md 4.3절 탐지 패턴 전부, `.env` 실제 값 치환, `credentialsId` 유지
+- [x] **T03 masking.py**: SERVICE.md 4.3절 탐지 패턴 전부, `.env` 실제 값 치환, `credentialsId` 유지
   - 확인: 패턴별·`credentialsId`·`.env` 값 pytest 통과
 - [ ] **T04 llm.py와 구조화 출력 확인**: `ChatBedrockConverse` 팩토리(effort 설정), Sonnet 5.5에서 동작하는 구조화 출력 방식을 실제 호출로 확인하고 CLAUDE.md "(확인 전)" 자리에 기록
   - 확인: 확인 스크립트가 작은 schema 객체를 파싱해 출력하고, CLAUDE.md에 방식이 적혀 있음
