@@ -1,0 +1,19 @@
+"""pytest 공용 설정."""
+
+import logging
+
+import pytest
+
+from j2a import logging_setup
+
+
+@pytest.fixture(autouse=True)
+def isolated_logs(tmp_path, monkeypatch):
+    """테스트가 실제 `logs/`에 기록하지 않도록 로그 경로를 임시 폴더로 바꾼다."""
+    log_dir = tmp_path / "logs"
+    monkeypatch.setattr(logging_setup, "LOG_DIR", log_dir)
+    yield log_dir
+    logger = logging.getLogger(logging_setup.LOGGER_NAME)
+    for handler in list(logger.handlers):
+        logger.removeHandler(handler)
+        handler.close()

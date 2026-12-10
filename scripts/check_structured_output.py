@@ -3,9 +3,10 @@
 실행: uv run python scripts/check_structured_output.py
 - `.env`의 Bedrock 설정을 쓰고, 비용을 줄이려고 effort는 low로 호출한다.
 - 결과는 CLAUDE.md "구조화 출력" 항목에 기록한다. 모델을 바꾸면 다시 실행한다.
-- 출력은 모두 마스킹을 거친다.
+- 결과는 화면과 `logs/j2a.jsonl`에 로그로 남는다. 로그는 마스킹 필터를 거친다.
 """
 
+import logging
 from dataclasses import replace
 from typing import Literal
 
@@ -16,7 +17,7 @@ from pydantic import BaseModel, Field
 
 from j2a.config import load_settings
 from j2a.llm import get_chat_model
-from j2a.masking import mask
+from j2a.logging_setup import log_event, setup_logging
 
 QUESTION = "Jenkins 파이프라인을 GitHub Actions로 바꾸는 방법을 알려줘."
 
@@ -38,13 +39,21 @@ def search_internal_guide(query: str) -> str:
 def _report(name: str, fn) -> None:
     try:
         detail = fn()
-        print(f"[성공] {name}: {mask(str(detail))[:200]}")
+        log_event("check.structured_output", method=name, ok=True, detail=str(detail)[:200])
     except Exception as exc:  # 확인용 스크립트라 모든 오류를 한 줄로 보고한다
-        print(f"[실패] {name}: {type(exc).__name__}: {mask(str(exc))[:300]}")
+        log_event(
+            "check.structured_output",
+            level=logging.WARNING,
+            method=name,
+            ok=False,
+            error=f"{type(exc).__name__}: {str(exc)[:300]}",
+        )
 
 
 def main() -> None:
-    model = get_chat_model(replace(load_settings(), bedrock_reasoning_effort="low"))
+    settings = load_settings()
+    setup_logging(settings, console=True)
+    model = get_chat_model(replace(settings, bedrock_reasoning_effort="low"))
 
     for method in ("json_schema", "function_calling", "prompt_prefill"):
 

@@ -9,6 +9,7 @@ from j2a.config import ConfigError, load_settings
 from j2a.graph.builder import build_graph, run_conversion
 from j2a.graph.nodes.report import build_convert_report
 from j2a.llm import get_embeddings
+from j2a.logging_setup import log_event, setup_logging
 from j2a.masking import mask
 from j2a.rag.index import build_index, load_chunks
 from j2a.tools.guide_search import GuideIndexMissing
@@ -20,6 +21,7 @@ app = typer.Typer(help="Jenkins → GitHub Actions 전환 Agent", no_args_is_hel
 def index() -> None:
     """사내 가이드를 색인합니다."""
     settings = load_settings()
+    setup_logging(settings)
     try:
         embeddings = get_embeddings(settings)
     except ConfigError as exc:
@@ -28,6 +30,7 @@ def index() -> None:
     chunks = load_chunks()
     files = len({c.source for c in chunks})
     count = build_index(chunks, embeddings, settings.chroma_persist_dir)
+    log_event("index.built", files=files, chunks=count)
     typer.echo(
         f"가이드 {files}개 파일, chunk {count}개를 색인했습니다 → {settings.chroma_persist_dir}/"
     )
@@ -47,8 +50,11 @@ def convert(
 
     보고서는 표준 오류로 출력합니다. 3회 검증에 실패하면 yml을 저장하지 않고 종료 코드 1로 끝납니다.
     """
+    settings = load_settings()
+    setup_logging(settings)
+    log_event("cli.convert", input=jenkinsfile.name, output=str(output) if output else None)
     try:
-        load_settings().require("bedrock", "actionlint")
+        settings.require("bedrock", "actionlint")
     except ConfigError as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=1) from exc

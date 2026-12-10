@@ -34,7 +34,7 @@ SERVICE.md 13절을 작업 단위로 나눈 목록입니다. 한 번에 하나�
 
 ## M2. 1단계 완성 (보안·인용·재색인)
 
-- [ ] **T12 logging_setup.py**: JSON 한 줄 로그(`logs/`), 마스킹 필터, 요청 ID·LLM/tool 호출 기록
+- [x] **T12 logging_setup.py**: JSON 한 줄 로그(`logs/`), 마스킹 필터, 요청 ID·LLM/tool 호출 기록
   - 확인: 비밀값을 넣은 `tests/fixtures/Jenkinsfile.secret`으로 convert 후 `grep -r <비밀값> logs/` 결과 없음
 - [ ] **T13 middleware.py**: MaskingMiddleware·LoggingMiddleware를 Converter에 붙임
   - 확인: 가짜 모델이 받은 메시지에 비밀값이 없고 로그에 LLM 호출이 남는 pytest
