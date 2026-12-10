@@ -104,3 +104,34 @@ def test_chunk_text_line_numbers_start_at_start_line():
     chunk = Chunk("x.md", 10, 11, "A", "A", "## A\n본문")
     hit = GuideHit(**{k: getattr(chunk, k) for k in GuideHit.__dataclass_fields__})
     assert format_hits([hit]).splitlines()[2:] == ["10: ## A", "11: 본문"]
+
+
+def test_tool_opens_default_store_once_under_concurrent_calls(monkeypatch, tmp_path):
+    """동시에 여러 번 호출돼도 기본 색인은 한 번만 연다 (Chroma 동시 열기 오류 방지)."""
+    import threading
+    import time
+
+    from j2a.tools import guide_search
+
+    persist = str(tmp_path / "chroma")
+    chunk = Chunk("data/guide/x.md", 1, 1, "t", "h", "withCredentials")
+    build_index([chunk], KeywordEmbeddings(), persist)
+    store = open_index(KeywordEmbeddings(), persist)
+    opened = []
+
+    def slow_open():
+        opened.append(1)
+        time.sleep(0.05)
+        return store
+
+    monkeypatch.setattr(guide_search, "_default_store", slow_open)
+    search = make_guide_search_tool()
+    threads = [
+        threading.Thread(target=search.invoke, args=({"query": "withCredentials"},))
+        for _ in range(5)
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(opened) == 1
