@@ -19,7 +19,7 @@ SERVICE.md 13절을 작업 단위로 나눈 목록입니다. 한 번에 하나�
   - 확인: 확인 스크립트가 작은 schema 객체를 파싱해 출력하고, CLAUDE.md에 방식이 적혀 있음
 - [x] **T05 rag/chunker.py**: H2 하나 = chunk 하나, 메타데이터(파일, 시작·끝 줄, 헤더 경로)
   - 확인: 가이드에서 chunk 16개, 각 시작 줄이 `grep -n '^## '` 결과와 일치하는 pytest
-- [ ] **T06 rag/index.py와 `j2a index`(색인만)**: Titan v2로 임베딩해 Chroma(`CHROMA_PERSIST_DIR`)에 저장
+- [x] **T06 rag/index.py와 `j2a index`(색인만)**: Titan v2로 임베딩해 Chroma(`CHROMA_PERSIST_DIR`)에 저장
   - 확인: `uv run j2a index` 후 `chroma/`가 생기고 문서 수 16
 - [ ] **T07 tools/guide_search.py**: `search_internal_guide` tool, 결과에 `파일:줄`과 섹션 제목 포함, 쿼리 마스킹
   - 확인: "withCredentials" 검색 상위 결과에 `jenkins-to-actions.md:220` 범위(11절)가 나옴
