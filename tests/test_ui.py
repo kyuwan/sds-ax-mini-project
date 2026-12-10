@@ -119,10 +119,13 @@ def test_convert_shows_sources_per_yml_line(ui_env):
     table = html_bodies(at)
     # runs-on 줄과 run 줄 옆에 각각의 출처가 붙는다
     assert "runs-on: [self-hosted, linux, x64, standard]</td>" in table
-    assert f'<td class="src">{GUIDE}:239</td>' in table
-    assert '<td class="src">Jenkinsfile:7</td>' in table
+    assert f'<span class="cite">{GUIDE}:239</span>' in table
+    assert '<span class="cite">Jenkinsfile:7</span>' in table
     # 원본은 왼쪽 코드 블록에
     assert any("pipeline" in c.value for c in at.code)
+    # 근거 칸은 머리글이 있고, 긴 yml 줄에 밀려 화면 밖으로 나가지 않게 너비를 고정한다
+    assert '<th class="src">근거 (파일:줄)</th>' in table
+    assert "table-layout: fixed" in table and "white-space: pre-wrap" in table
 
 
 def test_convert_shows_report_sections_and_downloads(ui_env):
@@ -449,7 +452,7 @@ def test_conversion_is_saved_and_shown_in_history(ui_env, isolated_history):
     labels = [o for o in at.selectbox(key="history_select").options]
     assert len(labels) == 1 and "붙여넣기" in labels[0] and "통과" in labels[0]
     bodies = html_bodies(at)
-    assert bodies.count(f'<td class="src">{GUIDE}:239</td>') == 2  # 변환 탭과 기록 탭
+    assert bodies.count(f'<span class="cite">{GUIDE}:239</span>') == 2  # 변환 탭과 기록 탭
     assert FAKE_TOKEN not in all_text(at)
 
 
