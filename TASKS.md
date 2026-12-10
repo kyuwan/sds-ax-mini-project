@@ -21,7 +21,7 @@ SERVICE.md 13절을 작업 단위로 나눈 목록입니다. 한 번에 하나�
   - 확인: 가이드에서 chunk 16개, 각 시작 줄이 `grep -n '^## '` 결과와 일치하는 pytest
 - [x] **T06 rag/index.py와 `j2a index`(색인만)**: Titan v2로 임베딩해 Chroma(`CHROMA_PERSIST_DIR`)에 저장
   - 확인: `uv run j2a index` 후 `chroma/`가 생기고 문서 수 16
-- [ ] **T07 tools/guide_search.py**: `search_internal_guide` tool, 결과에 `파일:줄`과 섹션 제목 포함, 쿼리 마스킹
+- [x] **T07 tools/guide_search.py**: `search_internal_guide` tool, 결과에 `파일:줄`과 섹션 제목 포함, 쿼리 마스킹
   - 확인: "withCredentials" 검색 상위 결과에 `jenkins-to-actions.md:220` 범위(11절)가 나옴
 - [ ] **T08 graph/state.py와 Converter 에이전트**: `J2AState`·`ConvertResult`, `prompts/converter.md`, `create_agent` + `search_internal_guide`, T04 방식의 구조화 출력
   - 확인: `Jenkinsfile.min`으로 Converter만 호출해 `workflow_yaml`과 `citations`가 채워진 `ConvertResult`를 받음
@@ -103,8 +103,8 @@ SERVICE.md 13절을 작업 단위로 나눈 목록입니다. 한 번에 하나�
 
 ## M5. 4단계: 평가
 
-- [ ] **T42 RAG recall@5 측정**: `eval/rag_samples.json` 20문항
-  - 확인: recall@5 수치와 놓친 질문 목록 출력 (0.9 미만이면 5.2절대로 해당 섹션만 분할하는 작업을 추가)
+- [ ] **T42 RAG recall@3 측정**: `eval/rag_samples.json` 20문항
+  - 확인: recall@3 수치와 놓친 질문 목록 출력 (0.9 미만이면 5.2절대로 해당 섹션만 분할하는 작업을 추가)
 - [ ] **T43 평가 러너 골격**: `j2a eval`, 케이스 3회 실행·2회 통과 판정, `eval/results/<timestamp>.json` 저장
   - 확인: 가짜 판정 함수로 2/3 규칙 pytest, 결과 파일 생성
 - [ ] **T44 conversion 판정**: actionlint, 인용 검사, `_meta.conversion_expect_keys`의 키 전부를 코드로 판정

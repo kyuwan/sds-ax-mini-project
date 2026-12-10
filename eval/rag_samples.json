@@ -2,7 +2,7 @@
   "_meta": {
     "description": "RAG 파라미터(chunk 단위, top-k) 측정용 샘플 질문. eval_set.json과 질문이 겹치지 않게 작성했다. 이 파일로 튜닝하고, eval_set.json으로는 튜닝하지 않는다.",
     "guide": "data/guide/jenkins-to-actions.md",
-    "metric": "recall@5: 검색 결과 상위 5개 chunk 중 expected_sections의 섹션이 하나라도 있으면 hit",
+    "metric": "recall@3: 검색 결과 상위 3개 chunk 중 expected_sections의 섹션이 하나라도 있으면 hit",
     "pass_threshold": 0.9,
     "section_note": "§N은 가이드의 H2 번호"
   },
