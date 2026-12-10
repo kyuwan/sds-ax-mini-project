@@ -13,7 +13,9 @@ from pydantic import BaseModel, Field
 class Citation(BaseModel):
     """yml 값 하나와 그 근거 줄."""
 
-    yaml_path: str = Field(description="yml 안의 위치. 예: jobs.build.steps[1].run")
+    yaml_path: str = Field(
+        description="yml 안의 위치. 배열 번호는 0부터 센다. 예: jobs.build.steps[1].run"
+    )
     value: str = Field(description="그 위치에 쓴 값")
     source: str = Field(
         description="근거 `파일:줄` 하나. 예: data/guide/jenkins-to-actions.md:239, Jenkinsfile:5"

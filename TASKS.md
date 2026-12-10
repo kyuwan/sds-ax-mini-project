@@ -44,7 +44,7 @@ SERVICE.md 13절을 작업 단위로 나눈 목록입니다. 한 번에 하나�
   - 확인: 가이드 사본을 고친 뒤 index 없이 convert하면 "가이드가 변경되었습니다…"로 멈추는 pytest
 - [x] **T16 Converter에 allowlist 조회 tool 등록**: `list_allowed_actions`(yaml 직접 읽기, `uses`·용도·`source` 짧은 목록). 프롬프트에는 목록을 넣지 않음
   - 확인: tool 결과에 `uses` 18개가 모두 있고, Converter tool이 가이드 검색과 이 tool 둘뿐인 pytest
-- [ ] **T17 citation.py (1) 형식과 줄 확인**: yml 경로 순회, `파일:줄`이 실제 파일 줄 범위 안인지, 값이 그 줄에 근거하는지 파일을 직접 읽어 확인
+- [x] **T17 citation.py (1) 형식과 줄 확인**: yml 경로 순회, `파일:줄`이 실제 파일 줄 범위 안인지, 값이 그 줄에 근거하는지 파일을 직접 읽어 확인
   - 확인: 정상 인용 통과, 없는 줄·없는 파일 인용은 오류인 pytest
 - [ ] **T18 citation.py (2) 필드별 규칙**: SERVICE.md 6.1절(`runs-on`·`secrets.*`는 가이드만, `uses`는 allowlist 일치, 기본값 규칙, `GITHUB_TOKEN`·`github.*` 예외)
   - 확인: 필드별 정상·오류 케이스 pytest 통과
