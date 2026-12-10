@@ -29,7 +29,7 @@ SERVICE.md 13절을 작업 단위로 나눈 목록입니다. 한 번에 하나�
   - 확인: 깨진 yml은 오류 목록, 정상 yml은 통과하는 pytest (actionlint 없으면 skip)
 - [x] **T10 graph/builder.py(변환 경로)**: 입력 마스킹 → Converter ⇄ Validator(최대 3회) → END, 3회 실패 시 실패 보고서로 종료
   - 확인: 가짜 LLM으로 "통과 경로"와 "3회 실패 후 종료" pytest 통과
-- [ ] **T11 `j2a convert <Jenkinsfile> [-o out.yml]`**: 그래프 실행, yml 저장, 간단한 보고서(TODO·시도 횟수) 출력
+- [x] **T11 `j2a convert <Jenkinsfile> [-o out.yml]`**: 그래프 실행, yml 저장, 간단한 보고서(TODO·시도 횟수) 출력
   - 확인: `uv run j2a convert tests/fixtures/Jenkinsfile.min -o out.yml` 후 `actionlint out.yml` 통과
 
 ## M2. 1단계 완성 (보안·인용·재색인)

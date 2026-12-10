@@ -30,3 +30,17 @@ def build_failure_report(state: J2AState) -> str:
 
 def failure_report_node(state: J2AState) -> dict:
     return {"answer": build_failure_report(state)}
+
+
+def build_convert_report(state: J2AState) -> str:
+    """변환 성공 시 간단한 보고서(검증 결과와 시도 횟수, TODO 등)를 만든다. 전체 보고서는 T20."""
+    result = state.get("result")
+    tries = state.get("attempts", 0) + 1
+    lines = [f"검증: actionlint 통과 (시도 {tries}회)", "", "TODO:"]
+    todos = result.todos if result is not None else []
+    lines += [f"- {t}" for t in todos] or ["- 없음"]
+    if result is not None and result.unconverted:
+        lines += ["", "미변환 항목:"] + [f"- {u.item}: {u.reason}" for u in result.unconverted]
+    if result is not None and result.secrets_to_register:
+        lines += ["", "등록할 secret:"] + [f"- {s}" for s in result.secrets_to_register]
+    return mask("\n".join(lines))

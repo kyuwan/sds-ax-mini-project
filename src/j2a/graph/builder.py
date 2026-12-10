@@ -5,6 +5,7 @@ START → 입력 마스킹 → Converter ⇄ Validator(최대 3회) → END
 1단계에서는 Guard 없이 CLI가 의도(convert)를 정한다(SERVICE.md 13절).
 """
 
+import uuid
 from typing import Literal
 
 from langgraph.graph import END, START, StateGraph
@@ -54,3 +55,23 @@ def build_graph(converter_agent=None, checkpointer=None):
     )
     graph.add_edge("failure_report", END)
     return graph.compile(checkpointer=checkpointer)
+
+
+def run_conversion(jenkinsfile: str, graph=None, request_id: str | None = None) -> J2AState:
+    """Jenkinsfile 하나를 변환 경로 그래프로 실행해 최종 상태를 돌려준다. CLI와 UI가 함께 쓴다."""
+    graph = graph if graph is not None else build_graph()
+    state: J2AState = {
+        "request_id": request_id or str(uuid.uuid4()),
+        "intent": "convert",
+        "user_input": "",
+        "jenkinsfile": jenkinsfile,
+        "repo": None,
+        "result": None,
+        "converter_messages": [],
+        "validation_errors": [],
+        "attempts": 0,
+        "answer": None,
+        "review": None,
+        "pr_url": None,
+    }
+    return graph.invoke(state)
