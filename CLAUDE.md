@@ -138,6 +138,6 @@ tests/
 - 그래프 라우팅: 의도별 경로, Validator 3회 실패 시 종료하고 Human Review로 가지 않음, 서브 에이전트에 GitHub tool 없음, 승인 전에는 GitHub 읽기 tool만 호출됨
 - 휴먼 인 더 루프
   - 거부하면 GitHub 쓰기 호출이 없음
-  - 수정한 yml은 Validator를 다시 거치고, 실패해도 Human Review로 돌아가며 `attempts`를 늘리지 않음
+  - 수정한 yml은 수정 검증(actionlint, `uses` allowlist, secret 이름 규칙)을 다시 거치고, 실패해도 Human Review로 돌아가며 `attempts`를 늘리지 않음
   - 커밋할 yml 해시가 승인한 해시와 다르면 PR Publisher가 중단함
 - 이름 규칙: `<name>` 정규화(영문 소문자·숫자·`-`), 브랜치 이름이 이미 있으면 실패
