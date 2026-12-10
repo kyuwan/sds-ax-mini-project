@@ -11,7 +11,7 @@ SERVICE.md 13절을 작업 단위로 나눈 목록입니다. 한 번에 하나�
 
 - [x] **T01 프로젝트 골격**: `pyproject.toml`(CLAUDE.md 패키지 목록), `src/j2a/` 패키지, Typer `j2a` 진입점(빈 명령), ruff·pytest 설정, `tests/fixtures/Jenkinsfile.min`(단순 Declarative)
   - 확인: `uv run j2a --help`에 명령 목록이 나오고 `uv run ruff check`와 `uv run pytest`가 통과
-- [ ] **T02 config.py**: `.env` 로드, 필수 키 검증(없으면 키 이름을 담아 즉시 실패)
+- [x] **T02 config.py**: `.env` 로드, 필수 키 검증(없으면 키 이름을 담아 즉시 실패)
   - 확인: 필수 키를 뺀 환경에서 실패, 다 있으면 통과하는 pytest
 - [ ] **T03 masking.py**: SERVICE.md 4.3절 탐지 패턴 전부, `.env` 실제 값 치환, `credentialsId` 유지
   - 확인: 패턴별·`credentialsId`·`.env` 값 pytest 통과
