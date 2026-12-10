@@ -62,6 +62,43 @@ class GuardDecision(BaseModel):
     reason: str = Field(description="판정 이유 한 문장")
 
 
+class QASource(BaseModel):
+    """답변의 근거 하나."""
+
+    kind: Literal["guide", "docs"] = Field(
+        description="guide: 사내 가이드, docs: GitHub 공식 문서(search_github_docs 결과)"
+    )
+    ref: str = Field(
+        description=(
+            "guide면 근거 줄 하나를 `파일:줄`로(예: data/guide/jenkins-to-actions.md:239), "
+            "docs면 검색 결과에 나온 URL 그대로"
+        )
+    )
+
+
+class QAOutput(BaseModel):
+    """QA 에이전트의 구조화 출력."""
+
+    answer: str = Field(description="한국어 답변 본문. 출처 목록은 넣지 않는다")
+    sources: list[QASource] = Field(description="답변의 근거. tool 결과에 실제로 나온 것만")
+
+
+class CheckedSource(BaseModel):
+    """코드 검사를 통과한 출처. 가이드 출처에는 섹션 제목을 코드가 붙인다."""
+
+    kind: Literal["guide", "docs"]
+    ref: str
+    title: str | None = None
+
+
+class QAResult(BaseModel):
+    """검사를 마친 QA 결과."""
+
+    answer: str
+    sources: list[CheckedSource]
+    dropped: list[str]  # 검사에서 뺀 출처와 이유
+
+
 class ReviewDecision(TypedDict):
     """Human Review 결정 (3단계에서 사용)."""
 
@@ -84,5 +121,6 @@ class J2AState(TypedDict):
     validation_errors: list[str]
     attempts: int  # 최대 3
     answer: str | None
+    qa_result: QAResult | None  # qa일 때 답변과 검사한 출처
     review: ReviewDecision | None
     pr_url: str | None

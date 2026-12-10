@@ -91,11 +91,13 @@ tests/
       validation_errors: list[str]
       attempts: int                 # 최대 3
       answer: str | None
+      qa_result: QAResult | None    # qa 답변과 코드로 검사한 출처(가이드 출처에는 H2 섹션 제목)
       review: ReviewDecision | None  # decision: approve|edit|reject, approved_yaml_sha256, reviewer, decided_at
       pr_url: str | None
   ```
 
   - 의도가 정해진 요청(`j2a convert`, UI 변환 탭)은 Guard LLM을 부르지 않습니다. 자유 입력(`j2a ask`, UI 질문하기)만 Guard가 판정합니다. LLM 판정 뒤에는 코드로 보정합니다(범위 밖이면 `refuse`, 범위 안인데 `refuse`면 `qa`, 저장소는 `owner/repo` 형식만).
+  - QA 출처는 코드로 검사합니다. 가이드 `파일:줄`은 이번 대화의 가이드 검색 결과 범위 안의 실제 줄만, 공식 문서 URL은 `search_github_docs`가 돌려준 것만 남깁니다. 가이드 검색 전의 공식 문서 검색은 `GuideFirstMiddleware`가 거부합니다.
   - `citations`는 `[{yaml_path, value, source: "file:line"}]` 형식입니다. SL 파일은 `vars/deployApp.groovy:12`처럼 lib 디렉터리 기준 경로로 인용합니다.
 - **휴먼 인 더 루프**
   - Human Review는 `interrupt()`로 멈추고 `Command(resume=...)`로 이어 갑니다.

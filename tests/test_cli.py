@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 
 import pytest
-from fakes import fake_agent_model
+from fakes import FakeGuardModel, fake_agent_model
 from langchain_core.messages import AIMessage
 from langchain_core.tools import tool
 from typer.testing import CliRunner
@@ -22,6 +22,7 @@ def test_help_lists_commands():
     assert result.exit_code == 0
     assert "index" in result.output
     assert "convert" in result.output
+    assert "ask" in result.output
 
 
 @pytest.fixture
@@ -267,3 +268,118 @@ def test_convert_passes_check_after_index(workspace, fake_embeddings, monkeypatc
     monkeypatch.setattr(cli, "load_settings", lambda: settings)
     result = runner.invoke(app, ["convert", FIXTURE])
     assert isinstance(result.exception, Reached)  # 해시 검사를 통과해 그래프까지 감
+
+
+# --- ask (T27) ---------------------------------------------------------------
+
+
+def ask_graph(monkeypatch, decision, answer="가이드 11절을 따릅니다.\n\n출처:\n- x.md:1 (절)"):
+    """가짜 Guard와 가짜 QA 노드로 만든 그래프를 ask 명령에 넣는다."""
+    import j2a.cli as cli
+
+    seen: list[str] = []
+
+    def qa_node(state):
+        seen.append(state["user_input"])
+        return {"answer": answer}
+
+    monkeypatch.setattr(cli, "load_settings", lambda: OkSettings())
+    monkeypatch.setattr(
+        cli,
+        "build_graph",
+        lambda: build_graph(
+            converter_agent=object(), guard_model=FakeGuardModel(decision), qa_node=qa_node
+        ),
+    )
+    return seen
+
+
+def guard_decision(in_scope=True, intent="qa", reason="이유"):
+    from j2a.graph.state import GuardDecision
+
+    return GuardDecision(in_scope=in_scope, intent=intent, repo=None, reason=reason)
+
+
+def test_ask_prints_answer_with_sources(monkeypatch):
+    seen = ask_graph(monkeypatch, guard_decision())
+
+    result = runner.invoke(app, ["ask", "withCredentials는 Actions에서 어떻게 써?"])
+
+    assert result.exit_code == 0
+    assert "출처:\n- x.md:1 (절)" in result.output
+    assert seen == ["withCredentials는 Actions에서 어떻게 써?"]
+
+
+def test_ask_out_of_scope_prints_refusal(monkeypatch):
+    from j2a.graph.nodes.guard import REFUSAL_MESSAGE
+
+    seen = ask_graph(monkeypatch, guard_decision(False, "refuse", "날씨 질문"))
+
+    result = runner.invoke(app, ["ask", "오늘 날씨 어때?"])
+
+    assert result.exit_code == 0
+    assert REFUSAL_MESSAGE in result.output
+    assert "(판정 사유: 날씨 질문)" in result.output
+    assert seen == []
+
+
+def test_ask_masks_output(monkeypatch):
+    token = "ghp_" + "a1B2c3D4" * 5
+    ask_graph(monkeypatch, guard_decision(), answer=f"값은 {token}")
+
+    result = runner.invoke(app, ["ask", "질문"])
+
+    assert token not in result.output
+
+
+def test_ask_guard_failure_exits_1(monkeypatch):
+    ask_graph(monkeypatch, RuntimeError("bedrock down"))
+
+    result = runner.invoke(app, ["ask", "질문"])
+
+    assert result.exit_code == 1
+    assert "Guard 판정에 실패했습니다" in result.output
+
+
+def test_ask_empty_question(monkeypatch):
+    import j2a.cli as cli
+
+    monkeypatch.setattr(cli, "load_settings", lambda: OkSettings())
+
+    result = runner.invoke(app, ["ask", "  "])
+
+    assert result.exit_code == 1
+
+
+def test_ask_without_index(monkeypatch):
+    import j2a.cli as cli
+
+    class NoIndexGraph:
+        def invoke(self, state):
+            raise GuideIndexMissing("가이드 색인이 없습니다.")
+
+    monkeypatch.setattr(cli, "load_settings", lambda: OkSettings())
+    monkeypatch.setattr(cli, "build_graph", lambda: NoIndexGraph())
+
+    result = runner.invoke(app, ["ask", "질문"])
+
+    assert result.exit_code == 1
+    assert "j2a index" in result.output
+
+
+@pytest.mark.real_index_check
+def test_ask_stops_when_guide_changed(workspace, fake_embeddings, monkeypatch):
+    import j2a.cli as cli
+
+    assert runner.invoke(app, ["index"]).exit_code == 0
+    guide = workspace / "data" / "guide" / "jenkins-to-actions.md"
+    guide.write_text(guide.read_text(encoding="utf-8") + "\n새 규칙\n", encoding="utf-8")
+
+    def no_graph():
+        raise AssertionError("해시가 다르면 그래프(LLM)를 만들지 않아야 한다")
+
+    monkeypatch.setattr(cli, "build_graph", no_graph)
+
+    result = runner.invoke(app, ["ask", "질문"])
+
+    assert result.exit_code == 1
