@@ -17,6 +17,7 @@ from j2a.graph.agents.qa import (
     check_sources,
     default_tools,
     format_answer,
+    group_sources,
     make_qa_node,
     section_title,
 )
@@ -230,3 +231,18 @@ def test_qa_route_in_graph(monkeypatch):
     assert final_state["intent"] == "qa"
     assert final_state["qa_result"].sources[0].title == SECTION
     assert f"{GUIDE}:239" in final_state["answer"]
+
+
+def test_group_sources_merges_lines_of_same_section():
+    sources = [
+        CheckedSource(kind="guide", ref=f"{GUIDE}:226", title=SECTION),
+        CheckedSource(kind="docs", ref=DOC_URL),
+        CheckedSource(kind="guide", ref=f"{GUIDE}:239", title=SECTION),
+        CheckedSource(kind="guide", ref=f"{GUIDE}:10", title="다른 절"),
+    ]
+
+    assert group_sources(sources) == [
+        f"{GUIDE}:226, 239 ({SECTION})",
+        DOC_URL,
+        f"{GUIDE}:10 (다른 절)",
+    ]

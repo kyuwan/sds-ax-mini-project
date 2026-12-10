@@ -178,3 +178,100 @@ def test_convert_stops_when_index_outdated(ui_env, monkeypatch):
 
     assert "가이드가 변경되었습니다" in all_text(at)
     assert model.seen == []
+
+
+# --- 질문하기 탭 (T29) --------------------------------------------------------
+
+
+SECTION = "11. 자격 증명 (withCredentials → secrets)"
+JENKINSFILE_SECRET = (FIXTURES / "Jenkinsfile.secret").read_text(encoding="utf-8")
+SECRET_VALUES = ["Fake-Pass-1234!", "AKIAIOSFODNN7EXAMPLE", "FakeUrlPass99"]
+
+
+def guard_decision(in_scope=True, intent="qa", reason="이유"):
+    from j2a.graph.state import GuardDecision
+
+    return GuardDecision(in_scope=in_scope, intent=intent, repo=None, reason=reason)
+
+
+@pytest.fixture
+def ask_env(ui_env, monkeypatch):
+    """가짜 Guard와 가짜 QA 노드로 만든 그래프를 넣는다. QA 노드가 받은 입력을 돌려준다."""
+    from fakes import FakeGuardModel
+
+    from j2a.graph.state import CheckedSource, QAResult
+
+    seen: list[str] = []
+
+    def setup(decision, answer="secret으로 옮깁니다."):
+        def qa_node(state):
+            seen.append(state["user_input"])
+            result = QAResult(
+                answer=answer + f" 입력 길이 {len(state['user_input'])}",
+                sources=[
+                    CheckedSource(kind="guide", ref=f"{GUIDE}:226", title=SECTION),
+                    CheckedSource(kind="guide", ref=f"{GUIDE}:239", title=SECTION),
+                ],
+                dropped=[],
+            )
+            return {"qa_result": result, "answer": "무시"}
+
+        graph = builder_mod.build_graph(
+            converter_agent=object(), guard_model=FakeGuardModel(decision), qa_node=qa_node
+        )
+        monkeypatch.setattr(builder_mod, "build_graph", lambda: graph)
+        return seen
+
+    return setup
+
+
+def ask(at: AppTest, question: str) -> AppTest:
+    return at.chat_input(key="ask_input").set_value(question).run()
+
+
+def test_ask_shows_answer_with_grouped_sources(ask_env):
+    seen = ask_env(guard_decision())
+    at = ask(start(), "withCredentials는 Actions에서 어떻게 써?")
+
+    assert not at.exception
+    assert seen == ["withCredentials는 Actions에서 어떻게 써?"]
+    text = all_text(at)
+    assert "secret으로 옮깁니다." in text
+    # 같은 섹션의 줄은 한 줄로 묶는다 (CLI format_answer와 같은 함수)
+    assert f"{GUIDE}:226, 239 ({SECTION})" in text
+
+
+def test_ask_out_of_scope_shows_refusal(ask_env):
+    seen = ask_env(guard_decision(False, "refuse", "날씨 질문"))
+    at = ask(start(), "오늘 서울 날씨 어때?")
+
+    assert seen == []
+    assert "죄송합니다" in at.warning[0].value
+    assert "날씨 질문" in at.warning[0].value
+
+
+def test_ask_hides_secret_values_from_screen(ask_env):
+    seen = ask_env(guard_decision())
+    at = ask(start(), "이 파일 설명해줘\n" + JENKINSFILE_SECRET)
+
+    text = all_text(at)
+    for value in SECRET_VALUES:
+        assert value not in text  # 화면(질문 다시 보기·답변)에 없음
+        assert value not in seen[0]  # 그래프에도 마스킹된 입력만 들어감
+
+
+def test_ask_keeps_history(ask_env):
+    ask_env(guard_decision())
+    at = ask(start(), "첫 질문")
+    at = ask(at, "두 번째 질문")
+
+    text = all_text(at)
+    assert "첫 질문" in text and "두 번째 질문" in text
+
+
+def test_ask_guard_failure_shows_error(ask_env):
+    ask_env(RuntimeError("bedrock down"))
+    at = ask(start(), "withCredentials?")
+
+    assert not at.exception
+    assert at.error

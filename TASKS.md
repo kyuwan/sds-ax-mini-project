@@ -71,7 +71,7 @@ SERVICE.md 13절을 작업 단위로 나눈 목록입니다. 한 번에 하나�
   - 확인: `uv run j2a ask "withCredentials는 Actions에서 어떻게 써?"` 답변에 `jenkins-to-actions.md:` 출처, 범위 밖 질문은 거부 메시지
 - [x] **T28 UI 변환 탭**: CLI와 같은 함수 호출, 원본·yml 좌우 표시, 줄별 출처, TODO·secret·검증 결과, 다운로드
   - 확인: `streamlit run ui/app.py`에서 `Jenkinsfile.min` 업로드 시 yml 줄마다 `파일:줄`이 보임
-- [ ] **T29 UI 질문하기 탭**: 채팅, 답변 아래 출처, 거부 메시지
+- [x] **T29 UI 질문하기 탭**: 채팅, 답변 아래 출처, 거부 메시지
   - 확인: 범위 밖 질문에 거부 메시지, `Jenkinsfile.secret` 내용을 넣어도 화면에 비밀값 없음
 - [ ] **T29a UI 다시 색인 버튼**: 해시가 다르면 탭을 막고 안내와 [다시 색인] 버튼 표시(SERVICE.md 3.5절), `run_index()` 호출, 결과(파일·chunk 수, allowlist 추가·삭제 `uses`)와 커밋 안내, 실패 시 오류 위치, 잠금 파일로 동시 실행 방지
   - 확인: 가이드 사본을 고친 뒤 UI가 버튼을 띄우고, 누르면 해시가 맞춰져 탭이 다시 열림. 깨진 표면 기존 allowlist가 유지되는 pytest

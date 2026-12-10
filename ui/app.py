@@ -9,7 +9,9 @@ import html
 import streamlit as st
 
 from j2a.config import ConfigError, load_settings
-from j2a.graph.builder import build_graph, run_conversion
+from j2a.graph.agents.qa import NO_SOURCES, group_sources
+from j2a.graph.builder import build_graph, run_conversion, run_request
+from j2a.graph.nodes.guard import GuardError
 from j2a.graph.nodes.report import build_report
 from j2a.logging_setup import log_event, setup_logging
 from j2a.masking import mask
@@ -161,6 +163,71 @@ def convert_tab(settings) -> None:
         show_convert_result(st.session_state["convert"])
 
 
+# --- 질문하기 탭 -------------------------------------------------------------
+
+
+def run_ask(settings, question: str) -> dict:
+    """`j2a ask`와 같은 흐름으로 답하고, 화면에 쓸 채팅 메시지(모두 마스킹)를 돌려준다.
+
+    kind: answer(출처 있는 답변), refuse(범위 밖 거부), notice(안내), error(실패)
+    """
+    prepare(settings, "bedrock")
+    try:
+        state = run_request(question, graph=build_graph())
+    except GuideIndexMissing as exc:
+        raise StopRequest(f"{exc} 먼저 `j2a index`를 실행하세요.") from exc
+    except GuardError as exc:
+        raise StopRequest(str(exc)) from exc
+    qa = state.get("qa_result")
+    if qa is not None:
+        return {
+            "role": "assistant",
+            "kind": "answer",
+            "content": mask(qa.answer.strip()),
+            "sources": [mask(line) for line in group_sources(qa.sources)],
+        }
+    kind = "refuse" if state.get("intent") == "refuse" else "notice"
+    content = mask(state.get("answer") or "답변이 없습니다.")
+    return {"role": "assistant", "kind": kind, "content": content, "sources": []}
+
+
+def show_message(message: dict) -> None:
+    with st.chat_message(message["role"]):
+        kind = message.get("kind")
+        if kind == "refuse":
+            st.warning(message["content"])
+        elif kind == "error":
+            st.error(message["content"])
+        else:
+            st.markdown(message["content"])
+        if message.get("sources"):
+            st.caption("출처")
+            st.markdown("\n".join(f"- `{s}`" for s in message["sources"]))
+        elif kind == "answer":
+            st.caption(NO_SOURCES)
+
+
+def ask_tab(settings) -> None:
+    st.markdown(
+        "GitHub, Jenkins, GitHub Actions 전환에 관해 물어보세요. "
+        "사내 가이드를 먼저 찾고, 부족하면 GitHub 공식 문서를 찾아 출처와 함께 답합니다."
+    )
+    chat = st.session_state.setdefault("chat", [])
+    history = st.container()
+    question = st.chat_input("질문을 입력하세요", key="ask_input")
+    if question and question.strip():
+        log_event("ui.ask", question_chars=len(question))
+        chat.append({"role": "user", "kind": "question", "content": mask(question)})
+        try:
+            with st.spinner("답변을 찾는 중입니다…"):
+                chat.append(run_ask(settings, question))
+        except StopRequest as exc:
+            chat.append({"role": "assistant", "kind": "error", "content": mask(str(exc))})
+    with history:
+        for message in chat:
+            show_message(message)
+
+
 # --- 화면 조립 ---------------------------------------------------------------
 
 
@@ -169,9 +236,11 @@ def main() -> None:
     settings = load_settings()
     setup_logging(settings)
     st.title("Jenkins → GitHub Actions 전환")
-    (tab_convert,) = st.tabs(["변환"])
+    tab_convert, tab_ask = st.tabs(["변환", "질문하기"])
     with tab_convert:
         convert_tab(settings)
+    with tab_ask:
+        ask_tab(settings)
 
 
 main()
