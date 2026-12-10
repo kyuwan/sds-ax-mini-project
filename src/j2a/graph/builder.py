@@ -3,8 +3,9 @@
 START → 입력 마스킹 → Guard(의도를 미리 정했으면 건너뜀) → 의도별 라우팅
   ├─ refuse → 거부 메시지 → END
   ├─ pr + 저장소 없음 → 저장소 되묻기 → END
-  ├─ pr(Guard 판정) + 저장소 있음 → 안내(`j2a pr`·UI PR 생성을 쓰라) → END
-  ├─ pr(`j2a pr`·UI가 미리 정함) → Converter ⇄ Validator → review_prepare → human_review ⏸
+  ├─ pr(Guard 판정) + 저장소 있음 → 안내(`j2a pr`·UI 변환 탭의 PR 만들기를 쓰라) → END
+  ├─ pr(`j2a pr`이 미리 정함) → Converter ⇄ Validator → review_prepare → human_review ⏸
+  ├─ pr(UI 변환 탭: 변환 결과를 가져옴) → Validator(다시 검증) ⇄ Converter → review_prepare → …
   │     승인 → pr_publisher → END / 수정 → review_validator → human_review / 거부 → END
   ├─ convert + Jenkinsfile 없음 → 안내(변환 명령을 쓰라) → END
   ├─ convert → Converter ⇄ Validator(최대 3회) → END / 실패 보고서 → END
@@ -60,26 +61,29 @@ def mask_input_node(state: J2AState) -> dict:
 ASK_REPO_MESSAGE = "어느 저장소에 PR을 만들까요? `owner/repo` 형식으로 저장소를 함께 알려 주세요."
 PR_USE_COMMAND_MESSAGE = (
     "PR 생성은 승인 단계가 있어서 질문 창에서는 진행하지 않습니다. "
-    "`j2a pr <Jenkinsfile> --repo owner/repo`나 UI PR 생성 탭을 쓰세요."
+    "`j2a pr <Jenkinsfile> --repo owner/repo`나 UI 변환 탭의 PR 만들기를 쓰세요."
 )
 NEED_JENKINSFILE_MESSAGE = (
     "변환할 Jenkinsfile이 없습니다. `j2a convert <Jenkinsfile>`이나 UI 변환 탭을 쓰세요."
 )
 
-Route = Literal["guard", "refuse", "ask_repo", "notice", "converter", "qa"]
+Route = Literal["guard", "refuse", "ask_repo", "notice", "converter", "validator", "qa"]
 
 
 def route_after_mask(state: J2AState) -> Route:
     """의도가 미리 정해져 있으면 Guard를 건너뛴다.
 
-    미리 정한 pr(`j2a pr`, UI PR 생성)은 저장소와 Jenkinsfile이 있으면 변환부터 진행한다.
+    미리 정한 pr(`j2a pr`)은 저장소와 Jenkinsfile이 있으면 변환부터 진행한다.
+    변환 결과를 가져온 pr(UI 변환 탭)은 다시 변환하지 않고 Validator에서 다시 검증한다.
     Guard가 판정한 pr은 승인 단계를 돌릴 checkpointer가 없으므로 안내로 끝낸다.
     """
     intent = state.get("intent")
     if not intent:
         return "guard"
     if intent == "pr":
-        return "converter" if state.get("repo") and state.get("jenkinsfile") else "notice"
+        if not (state.get("repo") and state.get("jenkinsfile")):
+            return "notice"
+        return "validator" if state.get("result") is not None else "converter"
     return route_by_intent(state)
 
 
@@ -141,6 +145,7 @@ def build_graph(
     """
     agent = converter_agent if converter_agent is not None else build_converter()
     routes = {name: name for name in ("refuse", "ask_repo", "notice", "converter", "qa")}
+    entry_routes = {"guard": "guard", "validator": "validator", **routes}
     graph = StateGraph(J2AState)
     graph.add_node("mask_input", mask_input_node)
     graph.add_node("guard", make_guard_node(guard_model))
@@ -157,7 +162,7 @@ def build_graph(
     graph.add_node("pr_publisher", make_pr_publisher_node(github_publish))
 
     graph.add_edge(START, "mask_input")
-    graph.add_conditional_edges("mask_input", route_after_mask, {"guard": "guard", **routes})
+    graph.add_conditional_edges("mask_input", route_after_mask, entry_routes)
     graph.add_conditional_edges("guard", route_by_intent, routes)
     for name in ("refuse", "ask_repo", "notice", "qa"):
         graph.add_edge(name, END)
@@ -303,6 +308,38 @@ def run_pr(
         request_id or str(uuid.uuid4()), "pr", jenkinsfile=jenkinsfile, shared_lib=shared_lib
     )
     state.update(repo=repo, pr_base=base, pr_name=name)
+    return _invoke(graph, state)
+
+
+def run_pr_from_conversion(
+    conversion: J2AState,
+    repo: str,
+    graph,
+    base: str = "main",
+    name: str | None = None,
+    request_id: str | None = None,
+) -> J2AState:
+    """변환이 끝난 상태로 PR 요청을 시작한다. UI 변환 탭의 [PR 만들기]가 쓴다.
+
+    사람이 화면에서 본 결과를 그대로 쓰려고 다시 변환하지 않는다. Jenkinsfile, SL 파일,
+    변환 결과, Converter 대화 이력, 시도 횟수를 가져와 Validator부터 진행한다. 다시 검증해
+    실패하면 일반 변환처럼 Converter가 남은 횟수 안에서 고친다. 통과하면 Human Review에서 멈춘다.
+    graph는 checkpointer를 붙여 만든 것이어야 한다.
+    """
+    state = initial_state(
+        request_id or str(uuid.uuid4()),
+        "pr",
+        jenkinsfile=conversion.get("jenkinsfile"),
+        shared_lib=conversion.get("shared_lib"),
+    )
+    state.update(
+        repo=repo,
+        pr_base=base,
+        pr_name=name,
+        result=conversion.get("result"),
+        converter_messages=list(conversion.get("converter_messages") or []),
+        attempts=conversion.get("attempts", 0),
+    )
     return _invoke(graph, state)
 
 

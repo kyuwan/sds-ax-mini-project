@@ -137,7 +137,7 @@ class J2AState(TypedDict):
     qa_result: QAResult | None  # qa일 때 답변과 검사한 출처
     review: ReviewDecision | None
     pr_url: str | None
-    # --- PR 경로 (`j2a pr`, UI PR 생성). 그 밖의 요청에서는 비어 있다 ---
+    # --- PR 경로 (`j2a pr`, UI 변환 탭의 PR 만들기). 그 밖의 요청에서는 비어 있다 ---
     pr_base: str | None  # --base (기본 main)
     pr_name: str | None  # --name 원문. 정규화는 review_prepare가 한다
     pr_target: PRTarget | None
