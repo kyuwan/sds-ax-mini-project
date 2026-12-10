@@ -122,7 +122,7 @@ tests/
 
 ## 테스트 (pytest)
 
-테스트는 외부 네트워크를 호출하지 않습니다. LLM, 임베딩, Tavily, GitHub MCP는 가짜로 대체합니다. actionlint는 바이너리가 없으면 해당 테스트를 skip합니다. 다음은 반드시 테스트로 확인합니다.
+테스트는 외부 네트워크를 호출하지 않습니다. LLM, 임베딩, GitHub 문서 검색 API, GitHub MCP는 가짜로 대체합니다. actionlint는 바이너리가 없으면 해당 테스트를 skip합니다. 다음은 반드시 테스트로 확인합니다.
 
 - 마스킹: 탐지 패턴별 동작, `credentialsId` 유지, `.env` 실제 값 치환
 - chunker 줄 범위, 인용 검사기(정상·오류 케이스)

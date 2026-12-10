@@ -55,7 +55,8 @@
 
 ### 3.3 질의응답
 
-- 검색 순서는 사내 가이드 → GitHub 공식 문서 → Jenkins 공식 문서입니다. 내용이 다르면 **사내 가이드를 우선**하고 차이를 밝힙니다.
+- 검색 순서는 사내 가이드 → GitHub 공식 문서입니다. 내용이 다르면 **사내 가이드를 우선**하고 차이를 밝힙니다.
+- Jenkins 공식 문서는 검색하지 않습니다. Jenkins 쪽 내용은 사내 가이드로 답합니다(11절).
 - 출처를 붙입니다. 사내 가이드는 `파일:줄`과 섹션 제목, 공식 문서는 URL입니다.
 
 ### 3.4 범위 밖 질문 거부
@@ -98,7 +99,7 @@
 | Agent 프레임워크 | **LangGraph** `StateGraph` + 라우터형 슈퍼바이저(4.4절). 서브 에이전트는 LangChain v1 `create_agent`, 미들웨어는 `AgentMiddleware`를 상속합니다. |
 | LLM | `ChatBedrockConverse` (`langchain-aws`), Claude Sonnet 5.5. 서울 리전에서는 global 추론 프로필(`global.anthropic.claude-sonnet-5-5`)로만 호출할 수 있습니다. |
 | 임베딩 / 벡터 DB | `amazon.titan-embed-text-v2:0` (1024차원) / ChromaDB (`langchain-chroma`) |
-| 공식 문서 검색 | Tavily (`include_domains`: docs.github.com, jenkins.io) + httpx로 페이지 fetch |
+| 공식 문서 검색 | docs.github.com 공식 검색 API(`/api/search/v1`, 키 없음) + httpx로 페이지 fetch. GitHub 문서만 검색합니다. |
 | GitHub 연동 | `github-mcp-server`를 stdio로 실행하고 `langchain-mcp-adapters`로 연결합니다. tool 이름 allowlist로 거릅니다. |
 | 승인 대기 저장 | `langgraph-checkpoint-sqlite` (SqliteSaver) |
 | yml 검증 | actionlint |
@@ -117,8 +118,7 @@
 |---|---|---|
 | `search_internal_guide` | 사내 가이드를 Chroma에서 검색합니다. 결과에 `파일:줄`을 포함합니다. | Converter, QA |
 | `list_allowed_actions` | 쓸 수 있는 Action 목록(`uses`·용도·`source`)을 돌려줍니다. RAG가 아니라 `actions_allowlist.yaml`을 직접 읽습니다(6.3절). | Converter |
-| `search_github_docs` | docs.github.com만 검색합니다. | QA |
-| `search_jenkins_docs` | jenkins.io만 검색합니다. | QA |
+| `search_github_docs` | docs.github.com 공식 검색 API로 GitHub 문서만 검색합니다. | QA |
 | `validate_workflow` | actionlint로 yml을 검증합니다. LLM tool로 등록하지 않습니다. | Validator (코드가 직접 호출) |
 | GitHub MCP 쓰기: `create_branch`, `create_or_update_file`, `create_pull_request` | 브랜치 생성, yml 커밋, PR 생성 | PR Publisher (승인 후) |
 | GitHub MCP 읽기: `list_branches`, `get_file_contents` | 브랜치 이름 중복과 기존 파일 확인 | Human Review (승인 화면 준비) |
@@ -178,7 +178,7 @@ START → [입력 마스킹] → [Guard] 주제·의도 판정
 | **Guard** | 노드 (구조화 출력 LLM 1회) | 범위 판정, 의도 결정. 출력은 `{in_scope, intent, repo, reason}`. 저장소가 없는 PR 요청이면 되묻습니다. | 없음 |
 | **Converter** | 서브 에이전트 | Jenkinsfile을 구조화 출력으로 변환하고, Validator 오류를 받으면 고칩니다. Action 목록은 프롬프트에 넣지 않고 `list_allowed_actions`로 조회합니다. | `search_internal_guide`, `list_allowed_actions` |
 | **Validator** | 코드 노드 | actionlint와 인용 검사(6절). 실패하면 오류를 붙여 Converter로 돌려보내고 `attempts`를 1 늘립니다. | `validate_workflow` |
-| **QA Agent** | 서브 에이전트 | 사내 가이드를 먼저 보고, 공식 문서는 보조로 씁니다. | 가이드·GitHub 문서·Jenkins 문서 검색 |
+| **QA Agent** | 서브 에이전트 | 사내 가이드를 먼저 보고, 공식 문서는 보조로 씁니다. | 가이드·GitHub 문서 검색 |
 | **Human Review** | 코드 노드 (`interrupt()`) | 브랜치 중복과 기존 파일을 확인해 승인 화면(3.2절)을 만들고, 승인/수정/거부를 받습니다. | GitHub MCP 읽기 2개 |
 | **PR Publisher** | 코드 노드 | 승인 후에만 브랜치 → 커밋 → PR을 실행합니다. 커밋할 yml 해시가 승인한 해시와 다르면 중단합니다. | GitHub MCP 쓰기 3개, 조회 |
 
@@ -256,7 +256,7 @@ yml의 각 값에는 아래 출처가 있어야 하며, 인용 검사기가 자�
 
 - 외부로 나가는 데이터
   - Bedrock: 마스킹한 입력과 tool 결과만 보냅니다.
-  - Tavily: 마스킹한 검색 쿼리만 보냅니다. Jenkinsfile 원문은 보내지 않습니다.
+  - docs.github.com 검색 API: 마스킹한 검색 쿼리만 보냅니다. Jenkinsfile 원문은 보내지 않습니다.
 - 그 밖의 규칙: 마스킹·로깅(4.3절), GitHub tool 권한과 토큰(4.2절), 승인 필수와 merge 금지(3.2절), 비밀값 관리([CLAUDE.md](CLAUDE.md))
 
 ## 8. 평가 (eval_set.json)
@@ -289,7 +289,7 @@ yml의 각 값에는 아래 출처가 있어야 하며, 인용 검사기가 자�
 - 데모에서는 사내망, GHES, Jenkins에 접근할 수 없으므로 공개 github.com과 공개 저장소만 씁니다.
 - **운영 전환 체크리스트**
   - [ ] `GITHUB_HOST`를 사내 GHES 주소로 바꿉니다.
-  - [ ] 사내망에서 Bedrock(global 프로필), Tavily, 공식 문서 사이트에 접근할 수 있는지 확인합니다. global 프로필로 데이터가 해외 리전에서 처리되는 것을 보안 부서와 확인합니다.
+  - [ ] 사내망에서 Bedrock(global 프로필)과 docs.github.com에 접근할 수 있는지 확인합니다. global 프로필로 데이터가 해외 리전에서 처리되는 것을 보안 부서와 확인합니다.
   - [ ] 가이드의 가상 데이터를 실제 값으로 바꾸고 `j2a index`를 실행합니다. 대상: runner와 도구 버전, inner-actions, secret 이름, GHES의 `upload-artifact@v4` 지원 여부
   - [ ] 승인자 식별을 사내 SSO로 바꿉니다. 방식은 사내 IdP에 맞춰 이 단계에서 정합니다.
   - [ ] 모델을 바꾸면(예: Sonnet 5.5 EOL) `j2a eval`을 다시 실행해 통과율을 비교합니다.
@@ -303,7 +303,7 @@ yml의 각 값에는 아래 출처가 있어야 하며, 인용 검사기가 자�
 | chunk | H2 하나 = chunk 하나, 측정 후 필요한 섹션만 분할 | 5.2절 |
 | RAG 통과 기준 | recall@3 ≥ 0.9, 20문항 | 5.2절 |
 | 거부 메시지 | 고정 문구 + 판정 사유 | 3.4절 |
-| 공식 문서 검색 | Tavily + fetch | 4.1절 |
+| 공식 문서 검색 | docs.github.com 공식 검색 API + fetch, Jenkins 문서 검색 없음 | 키 없이 쓸 수 있는 공식 API. Tavily는 키가 필요하고, 키 없는 웹 검색(DuckDuckGo 등)은 사내망에서 막히거나 결과 링크를 쓸 수 없어 제외 (4.1절) |
 | qa 채점 | LLM-as-judge | 8.1절 |
 | 주제 판정 | Guard 노드의 별도 분류 단계 | 4.4절 |
 

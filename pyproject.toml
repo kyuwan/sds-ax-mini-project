@@ -12,7 +12,6 @@ dependencies = [
     "chromadb",
     "langchain-mcp-adapters",
     "langgraph-checkpoint-sqlite",
-    "tavily-python",
     "httpx",
     "typer",
     "streamlit",

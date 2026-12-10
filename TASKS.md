@@ -63,9 +63,9 @@ SERVICE.md 13절을 작업 단위로 나눈 목록입니다. 한 번에 하나�
   - 확인: 가짜 LLM으로 범위 밖 → 거부 메시지에 고정 문구가 들어간 pytest
 - [x] **T24 그래프 진입점을 Guard로**: 입력 마스킹 → Guard → convert / qa / refuse / pr인데 저장소 없음(되묻기) 라우팅
   - 확인: 의도별 경로 pytest 통과
-- [x] **T25 tools/docs_search.py**: `search_github_docs`·`search_jenkins_docs`(Tavily `include_domains` + httpx fetch), 쿼리 마스킹
-  - 확인: 가짜 Tavily가 받은 쿼리가 마스킹됐고 도메인이 제한된 pytest
-- [ ] **T26 QA 에이전트**: `prompts/qa.md`, 가이드 → GitHub 문서 → Jenkins 문서 순서, 가이드 우선, 출처(`파일:줄`+섹션 / URL)
+- [x] **T25 tools/docs_search.py**: `search_github_docs`(docs.github.com 공식 검색 API + httpx fetch), 쿼리 마스킹
+  - 확인: 가짜 API가 받은 쿼리가 마스킹됐고 docs.github.com 밖 결과를 버리는 pytest
+- [ ] **T26 QA 에이전트**: `prompts/qa.md`, 가이드 → GitHub 문서 순서, 가이드 우선, 출처(`파일:줄`+섹션 / URL)
   - 확인: 가짜 tool로 가이드 결과가 있으면 공식 문서를 부르지 않는 pytest
 - [ ] **T27 `j2a ask "질문"`**
   - 확인: `uv run j2a ask "withCredentials는 Actions에서 어떻게 써?"` 답변에 `jenkins-to-actions.md:` 출처, 범위 밖 질문은 거부 메시지
