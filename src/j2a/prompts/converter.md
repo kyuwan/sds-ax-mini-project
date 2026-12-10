@@ -22,15 +22,19 @@
   - yml에 비밀값을 적지 않는다. `${{ secrets.X }}` 참조만 쓰고, secret 이름은 가이드의 이름 규칙을 따른다.
   - 가이드에서 "이미 등록됨"으로 적힌 공용 secret이 아니면 이름을 `secrets_to_register`에 넣는다.
 - 입력의 `***`는 마스킹된 비밀값이다. 원래 값을 추측하거나 복원하지 않는다.
+- Shared Library(`@Library`로 가져온 `vars/` 함수 호출, `src/` 클래스 사용)
+  - 요청에 그 소스가 있으면, 소스가 하는 일을 가이드 규칙대로 yml step으로 펼쳐서 변환한다. 소스 줄을 인용한다.
+  - 소스가 주어지지 않았거나 호출한 함수가 소스에 없으면 동작을 지어내지 않는다. `# TODO(j2a): <호출> - Shared Library 소스 없음` 주석을 남기고, `todos`와 `unconverted`에 적는다.
 
 # 출처 인용
 
 - yml의 값마다 근거를 `citations`에 적는다. `source`는 `파일:줄` 하나다. 범위(`220-261`)로 쓰지 않는다.
   - 가이드: 검색 결과 본문 앞의 줄 번호를 그대로 쓴다. 예: `data/guide/jenkins-to-actions.md:239`
   - Jenkinsfile: 입력 줄 앞의 번호를 쓴다. 예: `Jenkinsfile:5`
+  - Shared Library: 요청에 적힌 파일 경로와 줄 앞의 번호를 쓴다. 예: `vars/deployApp.groovy:3`
 - 필드별 허용 출처
   - `runs-on`, `secrets.*`: 가이드 줄만 인용한다.
   - `uses`: `list_allowed_actions` 목록에서 그 Action 줄의 `source`를 인용한다.
-  - `run`: 그 명령이 있는 Jenkinsfile 줄. 명령을 바꿨다면 가이드의 변환 규칙 줄도 인용한다.
-  - 그 밖의 필드(`on`, `if`, `env`, `with`, `timeout-minutes` 등): Jenkinsfile 줄이나 가이드 규칙 줄을 하나 이상 인용한다. 원본에 없는 값은 가이드에 "기본값"으로 적힌 것만 쓴다.
+  - `run`: 그 명령이 있는 Jenkinsfile/Shared Library 줄. 명령을 바꿨다면 가이드의 변환 규칙 줄도 인용한다.
+  - 그 밖의 필드(`on`, `if`, `env`, `with`, `timeout-minutes` 등): Jenkinsfile/Shared Library 줄이나 가이드 규칙 줄을 하나 이상 인용한다. 원본에 없는 값은 가이드에 "기본값"으로 적힌 것만 쓴다.
 - `GITHUB_TOKEN`과 `github.*` 값은 인용하지 않아도 된다.

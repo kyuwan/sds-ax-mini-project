@@ -14,6 +14,7 @@ from j2a.masking import mask
 from j2a.rag.allowlist import AllowlistError
 from j2a.rag.index import run_index
 from j2a.rag.manifest import IndexOutdated, ensure_index_current
+from j2a.shared_lib import SharedLibError, load_shared_lib
 from j2a.tools.guide_search import GuideIndexMissing
 
 app = typer.Typer(help="Jenkins → GitHub Actions 전환 Agent", no_args_is_help=True)
@@ -67,6 +68,14 @@ def convert(
         Path | None,
         typer.Option("-o", "--output", help="yml 저장 경로. 없으면 yml을 표준 출력으로 냅니다."),
     ] = None,
+    lib: Annotated[
+        Path | None,
+        typer.Option(
+            "--lib",
+            file_okay=False,
+            help="Shared Library 디렉터리(vars/, src/ 구조). 없으면 SL 호출은 TODO로 남깁니다.",
+        ),
+    ] = None,
 ) -> None:
     """Jenkinsfile을 GitHub Actions 워크플로로 변환합니다.
 
@@ -75,7 +84,19 @@ def convert(
     """
     settings = load_settings()
     setup_logging(settings)
-    log_event("cli.convert", input=jenkinsfile.name, output=str(output) if output else None)
+    log_event(
+        "cli.convert",
+        input=jenkinsfile.name,
+        output=str(output) if output else None,
+        lib=str(lib) if lib else None,
+    )
+    shared_lib = None
+    if lib is not None:
+        try:
+            shared_lib = load_shared_lib(lib)
+        except SharedLibError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(code=1) from exc
     try:
         ensure_index_current(settings.chroma_persist_dir)
     except IndexOutdated as exc:
@@ -89,7 +110,9 @@ def convert(
         raise typer.Exit(code=1) from exc
 
     try:
-        state = run_conversion(jenkinsfile.read_text(encoding="utf-8"), graph=build_graph())
+        state = run_conversion(
+            jenkinsfile.read_text(encoding="utf-8"), graph=build_graph(), shared_lib=shared_lib
+        )
     except GuideIndexMissing as exc:
         typer.echo(f"{exc} 먼저 `j2a index`를 실행하세요.", err=True)
         raise typer.Exit(code=1) from exc

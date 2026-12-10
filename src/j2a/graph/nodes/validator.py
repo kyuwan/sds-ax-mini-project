@@ -26,7 +26,9 @@ def validate_result(state: J2AState) -> list[str]:
     if result is None:
         return [NO_RESULT_ERROR]
     lint = validate_workflow(result.workflow_yaml)
-    cites = check_citations(result, state.get("jenkinsfile") or "")
+    cites = check_citations(
+        result, state.get("jenkinsfile") or "", shared_lib=state.get("shared_lib")
+    )
     return [f"{ACTIONLINT_TAG} {e}" for e in lint] + [f"{CITATION_TAG} {e}" for e in cites]
 
 
