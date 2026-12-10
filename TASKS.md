@@ -38,7 +38,7 @@ SERVICE.md 13절을 작업 단위로 나눈 목록입니다. 한 번에 하나�
   - 확인: 비밀값을 넣은 `tests/fixtures/Jenkinsfile.secret`으로 convert 후 `grep -r <비밀값> logs/` 결과 없음
 - [x] **T13 middleware.py**: MaskingMiddleware·LoggingMiddleware를 Converter에 붙임
   - 확인: 가짜 모델이 받은 메시지에 비밀값이 없고 로그에 LLM 호출이 남는 pytest
-- [ ] **T14 rag/allowlist.py**: 가이드 6·7절 Action 표 → `data/actions_allowlist.yaml`(맨 위에 md 해시), 표가 깨지거나 `@메이저태그`가 없으면 실패
+- [x] **T14 rag/allowlist.py**: 가이드 6·7절 Action 표 → `data/actions_allowlist.yaml`(맨 위에 md 해시), 표가 깨지거나 `@ref`가 없거나 ref가 커밋 SHA 형태면 실패
   - 확인: `uses` 18개 추출, 깨진 표 fixture는 실패하는 pytest
 - [ ] **T15 `j2a index` 완성과 해시 검사**: 색인 + allowlist + `chroma/manifest.json`을 한 번에 처리, 다른 명령은 시작할 때 해시를 비교해 다르면 멈춤
   - 확인: 가이드 사본을 고친 뒤 index 없이 convert하면 "가이드가 변경되었습니다…"로 멈추는 pytest

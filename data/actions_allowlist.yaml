@@ -1,0 +1,121 @@
+# 자동 생성 파일입니다. 직접 고치지 말고 `j2a index`를 실행하세요. 원본은 가이드 md입니다.
+guide_sha256:
+  data/guide/jenkins-to-actions.md: a2b894eb5a604d4f3c76f84e8c87fde137117aa613e7da133009ca52d36eccb4
+actions:
+- uses: inner-actions/setup-mirror@v1
+  source: data/guide/jenkins-to-actions.md:111
+  section: '6. 사용 가능한 Action: 사내 inner-actions'
+  columns:
+    용도: Maven, Gradle, npm, pip, NuGet이 사내 미러를 쓰도록 설정합니다.
+    주요 입력 (`with`): '`tools` (예: `maven,npm`)'
+    필요한 secret: 없음 (runner에 설정되어 있음)
+- uses: inner-actions/blackduck-scan@v2
+  source: data/guide/jenkins-to-actions.md:112
+  section: '6. 사용 가능한 Action: 사내 inner-actions'
+  columns:
+    용도: Black Duck 스캔을 실행합니다.
+    주요 입력 (`with`): '`project-name`, `version-name`, `scan-mode` (`RAPID` 또는 `INTELLIGENT`), `fail-on-severity`'
+    필요한 secret: '`BLACKDUCK_TOKEN`'
+- uses: inner-actions/sonarqube-scan@v1
+  source: data/guide/jenkins-to-actions.md:113
+  section: '6. 사용 가능한 Action: 사내 inner-actions'
+  columns:
+    용도: SonarQube 정적 분석을 실행합니다.
+    주요 입력 (`with`): '`project-key`, `sources`'
+    필요한 secret: '`SONAR_TOKEN`'
+- uses: inner-actions/nexus-upload@v1
+  source: data/guide/jenkins-to-actions.md:114
+  section: '6. 사용 가능한 Action: 사내 inner-actions'
+  columns:
+    용도: 빌드 산출물을 사내 Nexus에 업로드합니다.
+    주요 입력 (`with`): '`repository`, `files`'
+    필요한 secret: '`NEXUS_USERNAME`, `NEXUS_PASSWORD`'
+- uses: inner-actions/docker-build-push@v1
+  source: data/guide/jenkins-to-actions.md:115
+  section: '6. 사용 가능한 Action: 사내 inner-actions'
+  columns:
+    용도: 이미지를 빌드해 사내 레지스트리에 푸시합니다.
+    주요 입력 (`with`): '`image`, `tags`, `context`, `dockerfile`'
+    필요한 secret: '`REGISTRY_USERNAME`, `REGISTRY_PASSWORD`'
+- uses: inner-actions/junit-report@v1
+  source: data/guide/jenkins-to-actions.md:116
+  section: '6. 사용 가능한 Action: 사내 inner-actions'
+  columns:
+    용도: JUnit XML 결과를 요약해 워크플로 결과 화면에 표시합니다.
+    주요 입력 (`with`): '`report-paths`'
+    필요한 secret: 없음
+- uses: inner-actions/notify-messenger@v1
+  source: data/guide/jenkins-to-actions.md:117
+  section: '6. 사용 가능한 Action: 사내 inner-actions'
+  columns:
+    용도: 사내 메신저 채널로 알림을 보냅니다.
+    주요 입력 (`with`): '`channel`, `message`, `status`'
+    필요한 secret: '`MESSENGER_WEBHOOK`'
+- uses: inner-actions/notify-mail@v1
+  source: data/guide/jenkins-to-actions.md:118
+  section: '6. 사용 가능한 Action: 사내 inner-actions'
+  columns:
+    용도: 사내 메일로 알림을 보냅니다.
+    주요 입력 (`with`): '`to`, `subject`, `body`'
+    필요한 secret: 없음 (사내 SMTP 릴레이 사용)
+- uses: inner-actions/ssh-agent@v1
+  source: data/guide/jenkins-to-actions.md:119
+  section: '6. 사용 가능한 Action: 사내 inner-actions'
+  columns:
+    용도: SSH 개인 키를 ssh-agent에 등록합니다.
+    주요 입력 (`with`): '`private-key`'
+    필요한 secret: 키를 담은 secret
+- uses: actions/checkout@v4
+  source: data/guide/jenkins-to-actions.md:129
+  section: '7. 사용 가능한 Action: 공개 Action (GHES 동기화)'
+  columns:
+    용도: 소스를 체크아웃합니다.
+    비고: ''
+- uses: actions/setup-java@v4
+  source: data/guide/jenkins-to-actions.md:130
+  section: '7. 사용 가능한 Action: 공개 Action (GHES 동기화)'
+  columns:
+    용도: JDK를 설정합니다.
+    비고: 설치된 JDK(3절)를 쓰는 편이 빠릅니다.
+- uses: actions/setup-node@v4
+  source: data/guide/jenkins-to-actions.md:131
+  section: '7. 사용 가능한 Action: 공개 Action (GHES 동기화)'
+  columns:
+    용도: Node.js를 설정합니다.
+    비고: ''
+- uses: actions/setup-python@v5
+  source: data/guide/jenkins-to-actions.md:132
+  section: '7. 사용 가능한 Action: 공개 Action (GHES 동기화)'
+  columns:
+    용도: Python을 설정합니다.
+    비고: ''
+- uses: actions/setup-go@v5
+  source: data/guide/jenkins-to-actions.md:133
+  section: '7. 사용 가능한 Action: 공개 Action (GHES 동기화)'
+  columns:
+    용도: Go를 설정합니다.
+    비고: ''
+- uses: actions/setup-dotnet@v4
+  source: data/guide/jenkins-to-actions.md:134
+  section: '7. 사용 가능한 Action: 공개 Action (GHES 동기화)'
+  columns:
+    용도: .NET SDK를 설정합니다.
+    비고: windows-msbuild runner
+- uses: actions/cache@v4
+  source: data/guide/jenkins-to-actions.md:135
+  section: '7. 사용 가능한 Action: 공개 Action (GHES 동기화)'
+  columns:
+    용도: 의존성을 캐시합니다.
+    비고: ''
+- uses: actions/upload-artifact@v3
+  source: data/guide/jenkins-to-actions.md:136
+  section: '7. 사용 가능한 Action: 공개 Action (GHES 동기화)'
+  columns:
+    용도: 산출물을 업로드합니다.
+    비고: '**사내 GHES에서는 v4를 지원하지 않으므로 v3을 씁니다.** (가상 규칙. 실제 GHES 버전에서 확인 필요)'
+- uses: actions/download-artifact@v3
+  source: data/guide/jenkins-to-actions.md:137
+  section: '7. 사용 가능한 Action: 공개 Action (GHES 동기화)'
+  columns:
+    용도: 산출물을 내려받습니다.
+    비고: upload-artifact와 버전을 맞춥니다.
