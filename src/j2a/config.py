@@ -16,7 +16,7 @@ REQUIRED_GROUPS: dict[str, tuple[str, ...]] = {
     "bedrock": (
         "AWS_ACCESS_KEY_ID",
         "AWS_SECRET_ACCESS_KEY",
-        "AWS_REGION",
+        "AWS_DEFAULT_REGION",
         "BEDROCK_MODEL_ID",
         "BEDROCK_EMBEDDING_MODEL_ID",
     ),
@@ -34,7 +34,11 @@ SECRET_KEYS: tuple[str, ...] = (
     "GITHUB_PERSONAL_ACCESS_TOKEN",
 )
 
+# Sonnet 5.5는 temperature 대신 thinking effort를 고정한다 (SERVICE.md 4.1절).
+REASONING_EFFORTS: tuple[str, ...] = ("low", "medium", "high", "xhigh", "max")
+
 DEFAULTS: dict[str, str] = {
+    "BEDROCK_REASONING_EFFORT": "medium",
     "CHROMA_PERSIST_DIR": "chroma",
     "CHECKPOINT_DB": "checkpoints/j2a.sqlite",
     "LOG_LEVEL": "INFO",
@@ -50,9 +54,10 @@ class Settings:
     aws_access_key_id: str | None
     aws_secret_access_key: str | None
     aws_session_token: str | None
-    aws_region: str | None
+    aws_default_region: str | None
     bedrock_model_id: str | None
     bedrock_embedding_model_id: str | None
+    bedrock_reasoning_effort: str
     tavily_api_key: str | None
     github_personal_access_token: str | None
     github_tools: tuple[str, ...]
@@ -106,14 +111,22 @@ def load_settings(
             return DEFAULTS.get(key)
         return raw.strip()
 
+    effort = (value("BEDROCK_REASONING_EFFORT") or DEFAULTS["BEDROCK_REASONING_EFFORT"]).lower()
+    if effort not in REASONING_EFFORTS:
+        raise ConfigError(
+            f"BEDROCK_REASONING_EFFORT 값이 잘못되었습니다: {effort}. "
+            f"허용 값: {', '.join(REASONING_EFFORTS)}"
+        )
+
     tools = value("GITHUB_TOOLS")
     return Settings(
         aws_access_key_id=value("AWS_ACCESS_KEY_ID"),
         aws_secret_access_key=value("AWS_SECRET_ACCESS_KEY"),
         aws_session_token=value("AWS_SESSION_TOKEN"),
-        aws_region=value("AWS_REGION"),
+        aws_default_region=value("AWS_DEFAULT_REGION"),
         bedrock_model_id=value("BEDROCK_MODEL_ID"),
         bedrock_embedding_model_id=value("BEDROCK_EMBEDDING_MODEL_ID"),
+        bedrock_reasoning_effort=effort,
         tavily_api_key=value("TAVILY_API_KEY"),
         github_personal_access_token=value("GITHUB_PERSONAL_ACCESS_TOKEN"),
         github_tools=tuple(t.strip() for t in tools.split(",") if t.strip()) if tools else (),

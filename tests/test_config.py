@@ -11,7 +11,7 @@ TOOLS = (
 FULL_ENV = {
     "AWS_ACCESS_KEY_ID": "test-access-key",
     "AWS_SECRET_ACCESS_KEY": "test-secret-key",
-    "AWS_REGION": "test-region",
+    "AWS_DEFAULT_REGION": "test-region",
     "BEDROCK_MODEL_ID": "test-model",
     "BEDROCK_EMBEDDING_MODEL_ID": "test-embedding",
     "TAVILY_API_KEY": "test-tavily",
@@ -63,8 +63,10 @@ def test_other_groups_not_required(tmp_path):
 
 
 def test_empty_string_is_missing(tmp_path):
-    settings = load_settings(write_env(tmp_path, {**FULL_ENV, "AWS_REGION": ""}), environ={})
-    with pytest.raises(ConfigError, match="AWS_REGION"):
+    settings = load_settings(
+        write_env(tmp_path, {**FULL_ENV, "AWS_DEFAULT_REGION": ""}), environ={}
+    )
+    with pytest.raises(ConfigError, match="AWS_DEFAULT_REGION"):
         settings.require("bedrock")
 
 
@@ -87,7 +89,7 @@ def test_environ_overrides_env_file(tmp_path):
     path = write_env(tmp_path, FULL_ENV)
     settings = load_settings(path, environ={"BEDROCK_MODEL_ID": "test-model-from-env"})
     assert settings.bedrock_model_id == "test-model-from-env"
-    assert settings.aws_region == "test-region"
+    assert settings.aws_default_region == "test-region"
 
 
 def test_github_tools_parsed(tmp_path):
@@ -116,3 +118,19 @@ def test_unknown_group_raises_value_error(tmp_path):
     settings = load_settings(write_env(tmp_path, FULL_ENV), environ={})
     with pytest.raises(ValueError):
         settings.require("없는묶음")
+
+
+def test_reasoning_effort_default_medium(tmp_path):
+    settings = load_settings(write_env(tmp_path, {}), environ={})
+    assert settings.bedrock_reasoning_effort == "medium"
+
+
+def test_reasoning_effort_from_env(tmp_path):
+    path = write_env(tmp_path, {"BEDROCK_REASONING_EFFORT": "High"})
+    assert load_settings(path, environ={}).bedrock_reasoning_effort == "high"
+
+
+def test_invalid_reasoning_effort_raises(tmp_path):
+    path = write_env(tmp_path, {"BEDROCK_REASONING_EFFORT": "extreme"})
+    with pytest.raises(ConfigError, match="BEDROCK_REASONING_EFFORT"):
+        load_settings(path, environ={})
