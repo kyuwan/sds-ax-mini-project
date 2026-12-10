@@ -98,6 +98,9 @@ tests/
       qa_result: QAResult | None    # qa 답변과 코드로 검사한 출처(가이드 출처에는 H2 섹션 제목)
       review: ReviewDecision | None  # decision: approve|edit|reject, approved_yaml_sha256, reviewer, decided_at
       pr_url: str | None
+      # PR 경로 전용: pr_base, pr_name(원문), pr_target(base·name·branch·path·existing_sha),
+      # pr_title·pr_body(사람이 고친 값), edit_errors, edited_paths, review_notice,
+      # pr_status: waiting|created|rejected|failed
   ```
 
   - 의도가 정해진 요청(`j2a convert`, UI 변환 탭)은 Guard LLM을 부르지 않습니다. 자유 입력(`j2a ask`, UI 질문하기)만 Guard가 판정합니다. LLM 판정 뒤에는 코드로 보정합니다(범위 밖이면 `refuse`, 범위 안인데 `refuse`면 `qa`, 저장소는 `owner/repo` 형식만).

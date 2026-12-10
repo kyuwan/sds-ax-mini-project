@@ -88,7 +88,7 @@ SERVICE.md 13절을 작업 단위로 나눈 목록입니다. 한 번에 하나�
   - 확인: 정규화·브랜치·제목 pytest 통과
 - [x] **T33 SqliteSaver checkpointer**: `CHECKPOINT_DB`, `request_id` = `thread_id`
   - 확인: interrupt된 그래프를 새 프로세스(새 saver)에서 같은 thread_id로 이어 가는 pytest
-- [ ] **T34 Human Review 노드**: 읽기 tool 2개로 브랜치 중복·기존 파일 확인 → 승인 화면 데이터(PR 본문 마스킹) → `interrupt()` → approve/edit/reject
+- [x] **T34 Human Review 노드**: 읽기 tool 2개로 브랜치 중복·기존 파일 확인 → 승인 화면 데이터(PR 본문 마스킹) → `interrupt()` → approve/edit/reject
   - 확인: mock MCP로 승인 전 읽기 tool만 호출, 브랜치 중복이면 실패하는 pytest
 - [ ] **T35 수정 경로**: 수정 yml → Validator → Human Review(실패하면 오류를 붙여서), `attempts`는 늘리지 않음, 거부는 로컬 저장 후 종료
   - 확인: 수정·거부 경로 pytest (거부 시 GitHub 쓰기 0회)

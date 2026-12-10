@@ -117,6 +117,13 @@ def _content_text(content: Any) -> str:
     return str(content)
 
 
+def _root_cause(exc: BaseException) -> BaseException:
+    """세션 TaskGroup이 감싼 예외 묶음에서 실제 오류(tool 오류 메시지)를 꺼낸다."""
+    while isinstance(exc, BaseExceptionGroup) and exc.exceptions:
+        exc = exc.exceptions[0]
+    return exc
+
+
 class GitHubMCP:
     """`github-mcp-server` 클라이언트. `scope`로 부를 수 있는 tool을 좁힌다."""
 
@@ -170,15 +177,16 @@ class GitHubMCP:
         except GitHubToolDenied:
             raise
         except Exception as exc:
+            cause = _root_cause(exc)
             log_event(
                 "github.call",
                 tool=name,
                 arg_keys=sorted(args),
                 ok=False,
-                error=type(exc).__name__,
+                error=type(cause).__name__,
                 ms=round((time.monotonic() - started) * 1000),
             )
-            raise GitHubToolError(mask(f"GitHub tool `{name}` 호출 실패: {exc}")) from exc
+            raise GitHubToolError(mask(f"GitHub tool `{name}` 호출 실패: {cause}")) from exc
         log_event(
             "github.call",
             tool=name,

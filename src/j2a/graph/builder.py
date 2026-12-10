@@ -3,7 +3,8 @@
 START → 입력 마스킹 → Guard(의도를 미리 정했으면 건너뜀) → 의도별 라우팅
   ├─ refuse → 거부 메시지 → END
   ├─ pr + 저장소 없음 → 저장소 되묻기 → END
-  ├─ pr + 저장소 있음 → 안내(PR 생성은 3단계) → END
+  ├─ pr(Guard 판정) + 저장소 있음 → 안내(`j2a pr`·UI PR 생성을 쓰라) → END
+  ├─ pr(`j2a pr`·UI가 미리 정함) → Converter ⇄ Validator → review_prepare → human_review ⏸
   ├─ convert + Jenkinsfile 없음 → 안내(변환 명령을 쓰라) → END
   ├─ convert → Converter ⇄ Validator(최대 3회) → END / 실패 보고서 → END
   └─ qa → QA 에이전트(출처 검사) → END
@@ -20,6 +21,11 @@ from j2a.graph.agents.converter import build_converter, make_converter_node
 from j2a.graph.agents.qa import make_qa_node
 from j2a.graph.checkpoint import thread_config
 from j2a.graph.nodes.guard import make_guard_node, refuse_node
+from j2a.graph.nodes.human_review import (
+    human_review_node,
+    make_review_prepare_node,
+    route_after_prepare,
+)
 from j2a.graph.nodes.report import failure_report_node
 from j2a.graph.nodes.validator import MAX_ATTEMPTS, validator_node
 from j2a.graph.state import Intent, J2AState
@@ -48,9 +54,9 @@ def mask_input_node(state: J2AState) -> dict:
 
 
 ASK_REPO_MESSAGE = "어느 저장소에 PR을 만들까요? `owner/repo` 형식으로 저장소를 함께 알려 주세요."
-PR_NOT_READY_MESSAGE = (
-    "PR 생성은 아직 지원하지 않습니다(SERVICE.md 13절 3단계). "
-    "지금은 `j2a convert`나 UI 변환 탭으로 yml을 만들 수 있습니다."
+PR_USE_COMMAND_MESSAGE = (
+    "PR 생성은 승인 단계가 있어서 질문 창에서는 진행하지 않습니다. "
+    "`j2a pr <Jenkinsfile> --repo owner/repo`나 UI PR 생성 탭을 쓰세요."
 )
 NEED_JENKINSFILE_MESSAGE = (
     "변환할 Jenkinsfile이 없습니다. `j2a convert <Jenkinsfile>`이나 UI 변환 탭을 쓰세요."
@@ -60,8 +66,17 @@ Route = Literal["guard", "refuse", "ask_repo", "notice", "converter", "qa"]
 
 
 def route_after_mask(state: J2AState) -> Route:
-    """의도가 미리 정해져 있으면 Guard를 건너뛴다."""
-    return route_by_intent(state) if state.get("intent") else "guard"
+    """의도가 미리 정해져 있으면 Guard를 건너뛴다.
+
+    미리 정한 pr(`j2a pr`, UI PR 생성)은 저장소와 Jenkinsfile이 있으면 변환부터 진행한다.
+    Guard가 판정한 pr은 승인 단계를 돌릴 checkpointer가 없으므로 안내로 끝낸다.
+    """
+    intent = state.get("intent")
+    if not intent:
+        return "guard"
+    if intent == "pr":
+        return "converter" if state.get("repo") and state.get("jenkinsfile") else "notice"
+    return route_by_intent(state)
 
 
 def route_by_intent(state: J2AState) -> Route:
@@ -83,25 +98,35 @@ def ask_repo_node(state: J2AState) -> dict:
 
 def notice_node(state: J2AState) -> dict:
     """지금 단계에서 처리할 수 없는 요청에 안내 메시지로 답한다."""
-    message = PR_NOT_READY_MESSAGE if state.get("intent") == "pr" else NEED_JENKINSFILE_MESSAGE
+    message = PR_USE_COMMAND_MESSAGE if state.get("intent") == "pr" else NEED_JENKINSFILE_MESSAGE
     return {"answer": message}
 
 
-def route_after_validation(state: J2AState) -> Literal["converter", "failure_report", "__end__"]:
-    """검증 결과로 다음 노드를 고른다 (판정은 코드로)."""
+def route_after_validation(
+    state: J2AState,
+) -> Literal["converter", "failure_report", "review_prepare", "__end__"]:
+    """검증 결과로 다음 노드를 고른다 (판정은 코드로). 통과한 pr만 Human Review로 간다."""
     if not state.get("validation_errors"):
-        return END
+        return "review_prepare" if state.get("intent") == "pr" else END
     if state.get("attempts", 0) < MAX_ATTEMPTS:
         return "converter"
     return "failure_report"
 
 
-def build_graph(converter_agent=None, guard_model=None, qa_node=None, checkpointer=None):
+def build_graph(
+    converter_agent=None,
+    guard_model=None,
+    qa_node=None,
+    checkpointer=None,
+    github_review=None,
+):
     """그래프를 컴파일한다.
 
     - converter_agent를 비우면 Bedrock Converter를 쓴다.
     - guard_model을 비우면 Guard가 처음 불릴 때 Bedrock 모델을 만든다.
     - qa_node를 비우면 QA 에이전트 노드를 쓴다. 에이전트는 처음 불릴 때 만든다.
+    - github_review를 비우면 review_prepare가 처음 불릴 때 읽기 전용 GitHub MCP 클라이언트를 만든다.
+    - PR 경로는 `interrupt()`로 멈추므로 checkpointer가 있어야 한다.
     """
     agent = converter_agent if converter_agent is not None else build_converter()
     routes = {name: name for name in ("refuse", "ask_repo", "notice", "converter", "qa")}
@@ -115,6 +140,8 @@ def build_graph(converter_agent=None, guard_model=None, qa_node=None, checkpoint
     graph.add_node("converter", make_converter_node(agent))
     graph.add_node("validator", validator_node)
     graph.add_node("failure_report", failure_report_node)
+    graph.add_node("review_prepare", make_review_prepare_node(github_review))
+    graph.add_node("human_review", human_review_node)
 
     graph.add_edge(START, "mask_input")
     graph.add_conditional_edges("mask_input", route_after_mask, {"guard": "guard", **routes})
@@ -125,9 +152,17 @@ def build_graph(converter_agent=None, guard_model=None, qa_node=None, checkpoint
     graph.add_conditional_edges(
         "validator",
         route_after_validation,
-        {"converter": "converter", "failure_report": "failure_report", END: END},
+        {
+            "converter": "converter",
+            "failure_report": "failure_report",
+            "review_prepare": "review_prepare",
+            END: END,
+        },
     )
     graph.add_edge("failure_report", END)
+    graph.add_conditional_edges(
+        "review_prepare", route_after_prepare, {"human_review": "human_review", END: END}
+    )
     return graph.compile(checkpointer=checkpointer)
 
 
@@ -155,10 +190,21 @@ def initial_state(
         "qa_result": None,
         "review": None,
         "pr_url": None,
+        "pr_base": None,
+        "pr_name": None,
+        "pr_target": None,
+        "pr_title": None,
+        "pr_body": None,
+        "edit_errors": [],
+        "edited_paths": [],
+        "review_notice": None,
+        "pr_status": None,
     }
 
 
 def _status(final: J2AState) -> str:
+    if final.get("intent") == "pr" and final.get("pr_status"):
+        return final["pr_status"]
     if final.get("intent") != "convert" or not final.get("jenkinsfile"):
         return "answered"
     passed = not final.get("validation_errors") and final.get("result") is not None

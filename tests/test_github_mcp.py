@@ -181,3 +181,15 @@ def test_call_fails_when_server_did_not_register_tool(fake_server):
     client = GitHubMCP(REVIEW_READ_TOOLS, make_settings())
     with pytest.raises(GitHubToolError, match="등록되지 않은"):
         client.call("list_branches", {"owner": "o", "repo": "r"})
+
+
+def test_call_error_unwraps_exception_group(fake_server, monkeypatch):
+    async def failing(self, name, args):
+        raise ExceptionGroup(
+            "unhandled errors in a TaskGroup", [RuntimeError("file does not exist")]
+        )
+
+    monkeypatch.setattr(GitHubMCP, "_call", failing)
+    client = GitHubMCP(REVIEW_READ_TOOLS, make_settings())
+    with pytest.raises(GitHubToolError, match="file does not exist"):
+        client.call("get_file_contents", {"owner": "o", "repo": "r", "path": "x"})
