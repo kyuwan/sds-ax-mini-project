@@ -212,7 +212,7 @@ def test_convert_without_index(monkeypatch):
     import j2a.cli as cli
 
     class NoIndexGraph:
-        def invoke(self, state):
+        def invoke(self, state, config=None):
             raise GuideIndexMissing("가이드 색인이 없습니다.")
 
     monkeypatch.setattr(cli, "load_settings", lambda: OkSettings())
@@ -355,7 +355,7 @@ def test_ask_without_index(monkeypatch):
     import j2a.cli as cli
 
     class NoIndexGraph:
-        def invoke(self, state):
+        def invoke(self, state, config=None):
             raise GuideIndexMissing("가이드 색인이 없습니다.")
 
     monkeypatch.setattr(cli, "load_settings", lambda: OkSettings())

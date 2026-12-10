@@ -82,11 +82,11 @@ SERVICE.md 13절을 작업 단위로 나눈 목록입니다. 한 번에 하나�
 
 ## M4. 3단계: GitHub MCP·휴먼 인 더 루프·PR
 
-- [ ] **T31 tools/github_mcp.py**: `github-mcp-server`를 stdio + `--tools`(`GITHUB_TOOLS`)로 실행, `langchain-mcp-adapters` 연결, 이름 allowlist 필터
+- [x] **T31 tools/github_mcp.py**: `github-mcp-server`를 stdio + `--tools`(`GITHUB_TOOLS`)로 실행, `langchain-mcp-adapters` 연결, 이름 allowlist 필터
   - 확인: allowlist 밖 tool을 거르는 pytest, 실제 `tools/list`에서 8개 이름 확인
-- [ ] **T32 이름 규칙 함수**: `<name>` 정규화, 브랜치 `j2a/<name>-<요청ID 앞 8자>`, 파일 경로, PR 제목 기본값
+- [x] **T32 이름 규칙 함수**: `<name>` 정규화, 브랜치 `j2a/<name>-<요청ID 앞 8자>`, 파일 경로, PR 제목 기본값
   - 확인: 정규화·브랜치·제목 pytest 통과
-- [ ] **T33 SqliteSaver checkpointer**: `CHECKPOINT_DB`, `request_id` = `thread_id`
+- [x] **T33 SqliteSaver checkpointer**: `CHECKPOINT_DB`, `request_id` = `thread_id`
   - 확인: interrupt된 그래프를 새 프로세스(새 saver)에서 같은 thread_id로 이어 가는 pytest
 - [ ] **T34 Human Review 노드**: 읽기 tool 2개로 브랜치 중복·기존 파일 확인 → 승인 화면 데이터(PR 본문 마스킹) → `interrupt()` → approve/edit/reject
   - 확인: mock MCP로 승인 전 읽기 tool만 호출, 브랜치 중복이면 실패하는 pytest
