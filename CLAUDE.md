@@ -45,7 +45,7 @@ Jenkins → GitHub Actions 전환 Agent 프로젝트입니다. 서비스 명세�
   - 패키지를 추가할 때는 `uv add`를 쓰고, 목록 밖의 패키지는 먼저 사용자에게 묻습니다.
 - 외부 바이너리: `github-mcp-server`, actionlint (경로는 `.env`)
 - CLI 명령과 사용 예시는 [README.md](README.md)에 있습니다.
-- 커밋하지 않는 것(`.gitignore`): `.env`, `.venv/`, `chroma/`, `logs/`, `checkpoints/`, `eval/results/`, `bin/`, `ref/`
+- 커밋하지 않는 것(`.gitignore`): `.env`, `.venv/`, `chroma/`, `logs/`, `history/`, `checkpoints/`, `eval/results/`, `bin/`, `ref/`
 
 ## 코드 구조
 
@@ -59,6 +59,7 @@ src/j2a/
   citation.py        # 출처 인용 검사기
   shared_lib.py      # --lib 디렉터리(UI는 zip)에서 vars/·src/ .groovy 읽기
   yaml_lines.py      # yml 경로 → 줄 번호 (UI 줄별 출처 표시)
+  history.py         # 변환 기록 저장·목록 (history/, 마스킹, 최근 100개)
   rag/               # chunker.py(H2 분할), index.py(색인), manifest.py(해시 검사), lock.py(색인 잠금), allowlist.py(Action 표 → yaml)
   tools/             # guide_search, allowlist_lookup, docs_search, actionlint, github_mcp
   graph/

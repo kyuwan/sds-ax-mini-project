@@ -80,6 +80,7 @@
 | **PR 생성** | 저장소와 워크플로 이름 입력 후 변환 → 승인 화면(3.2절 항목, yml 편집기, 승인·수정·거부 버튼) → PR 링크 표시 |
 | **질문하기** | 채팅으로 질문하고, 답변 아래에 출처를 표시합니다. 범위 밖 질문에는 거부 메시지를 띄웁니다. |
 | **승인 대기** | 승인을 기다리는 요청 목록(요청 ID, 저장소, 요청 시각)에서 하나를 골라 이어서 진행합니다. |
+| **변환 기록** | `j2a convert`와 변환 탭의 결과(요청 ID, 시각, 입력 이름, 통과 여부, 시도 횟수, yml, 보고서)를 최신순 목록에서 골라 변환 탭과 같은 화면으로 다시 봅니다. |
 
 - 화면에 표시하는 모든 내용은 마스킹을 거칩니다.
 - 시작할 때 가이드 해시가 매니페스트와 다르면(5.3절) 모든 탭을 막고, 안내와 함께 **[다시 색인]** 버튼을 띄웁니다.
@@ -87,7 +88,8 @@
   - 성공하면 파일·chunk 수와 allowlist에서 추가·삭제된 `uses`를 보여 주고, md와 `actions_allowlist.yaml`은 사람이 커밋해야 한다고 안내합니다.
   - 잠금 파일로 색인은 한 번에 하나만 실행하고, 색인 중에는 다른 탭의 변환·질문을 막습니다.
 - 승인 대기 상태는 checkpointer의 `thread_id`로 이어 가므로, 새로 고쳐도 유지됩니다.
-- 데모에서는 사이드바에 입력한 이름을 승인 로그의 "결정한 사람"으로 기록하고, `localhost`에서만 실행합니다. 운영에서는 SSO로 바꿉니다(10절).
+- 변환 기록은 마스킹한 뒤 `history/`(커밋하지 않음)에 요청마다 JSON 파일 하나로 저장하고, 최근 100개만 보관합니다. 오래된 기록부터 지웁니다.
+- 데모에서는 PR 생성 탭 안의 입력 칸에 넣은 이름을 승인 로그의 "결정한 사람"으로 기록하고, `localhost`에서만 실행합니다. 운영에서는 SSO로 바꿉니다(10절).
 
 ## 4. 아키텍처
 
@@ -316,6 +318,6 @@ yml의 각 값에는 아래 출처가 있어야 하며, 인용 검사기가 자�
 | 단계 | 만드는 것 | 완료 확인 |
 |---|---|---|
 | **1. 골격·보안·RAG·변환** | 설정, 마스킹, 로깅, chunker, `j2a index`와 해시 검사, Converter ⇄ Validator 경로(의도는 CLI 명령으로 정하고 Guard는 2단계에서), `j2a convert <Jenkinsfile> [--lib <디렉터리>] [-o out.yml]` | Sonnet 5.5에서 Converter 구조화 출력이 동작(`tool_choice` 제약 확인), `j2a index` → `j2a convert` 결과가 actionlint 통과, 인용이 가이드 실제 줄과 일치, `logs/`에 비밀값 없음(grep) |
-| **2. Guard·질의응답·UI** | Guard를 진입점으로 연결, QA Agent, `j2a ask "질문"`, UI 변환·질문하기 탭, UI 다시 색인 버튼 | 범위 밖 질문 거부, withCredentials 답변에 가이드 출처, UI와 CLI 결과 동일, 변환 탭 줄별 출처 표시, sec-001 입력 시 화면에 비밀값 없음 |
+| **2. Guard·질의응답·UI** | Guard를 진입점으로 연결, QA Agent, `j2a ask "질문"`, UI 변환·질문하기·변환 기록 탭, UI 다시 색인 버튼 | 범위 밖 질문 거부, withCredentials 답변에 가이드 출처, UI와 CLI 결과 동일, 변환 탭 줄별 출처 표시, sec-001 입력 시 화면에 비밀값 없음 |
 | **3. GitHub MCP·HITL·PR** | MCP 연결과 allowlist 필터, Human Review와 SqliteSaver, `j2a pr <Jenkinsfile> --repo owner/repo [--base main] [--name ci]`, `j2a resume <request_id>`, UI PR 생성·승인 대기 탭 | 테스트 저장소에 PR 생성. mock MCP로 승인 전 쓰기 0회, 거부 시 GitHub 호출 없음, 수정 yml의 Validator 재통과, 승인 후 yml 변경 시 중단, 재시작 후 `j2a resume`과 UI 새로 고침 후 이어서 승인, allowlist 밖 tool 미등록 |
 | **4. 평가** | `j2a eval` (8절), RAG recall@3 측정 (5.2절) | 유형별 통과율 리포트 출력 |

@@ -34,5 +34,5 @@ uv run streamlit run ui/app.py                   # 웹 UI → http://localhost:8
 ```
 
 - 명령은 `uv run j2a …`처럼 `uv run`으로 실행합니다.
-- 웹 UI는 변환·질문하기 탭이 있고, CLI와 같은 함수를 부릅니다. 가이드가 바뀌어 색인이 맞지 않으면 탭을 막고 [다시 색인] 버튼을 띄웁니다.
+- 웹 UI는 변환·질문하기·변환 기록 탭이 있고, CLI와 같은 함수를 부릅니다. 가이드가 바뀌어 색인이 맞지 않으면 탭을 막고 [다시 색인] 버튼을 띄웁니다.
 - UI 설정(`.streamlit/config.toml`)은 localhost에서만 열고 사용 통계를 보내지 않습니다.

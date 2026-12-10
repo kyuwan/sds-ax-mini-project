@@ -227,7 +227,8 @@ def ask_env(ui_env, monkeypatch):
 
 
 def ask(at: AppTest, question: str) -> AppTest:
-    return at.chat_input(key="ask_input").set_value(question).run()
+    at.text_area(key="ask_input").input(question)
+    return at.button(key="ask_button").click().run()
 
 
 def test_ask_shows_answer_with_grouped_sources(ask_env):
@@ -305,7 +306,7 @@ def edit_guide(workspace, old: str, new: str) -> None:
 def test_tabs_open_when_index_current(indexed):
     at = start()
     assert not at.exception
-    assert [t.label for t in at.tabs] == ["변환", "질문하기"]
+    assert [t.label for t in at.tabs] == ["변환", "질문하기", "변환 기록"]
     assert "chunk 16개" in html_bodies(at)  # 상단 헤더에 색인 상태
     assert not at.sidebar  # 사이드바는 쓰지 않는다
 
@@ -319,7 +320,7 @@ def test_changed_guide_blocks_tabs_and_reindex_reopens(indexed):
     at = at.button(key="reindex_button").click().run()
 
     assert not at.exception
-    assert [t.label for t in at.tabs] == ["변환", "질문하기"]
+    assert [t.label for t in at.tabs] == ["변환", "질문하기", "변환 기록"]
     report = at.success[0].value
     assert "chunk 16개" in report and "Action 18개" in report
     assert "추가 `actions/setup-go@v6`" in report and "삭제 `actions/setup-go@v5`" in report
@@ -407,3 +408,51 @@ def test_ui_and_cli_give_same_answer(ask_env, monkeypatch):
 
     assert cli_out.startswith(message["content"])
     assert cli_out.rstrip().endswith("\n".join(f"- {s}" for s in message["sources"]))
+
+
+# --- 입력 방식·고급 기능 -----------------------------------------------------
+
+
+def uploader_labels(at: AppTest) -> list[str]:
+    return [u.proto.label for u in at.get("file_uploader")]
+
+
+def test_paste_is_default_and_upload_radio_shows_uploader(ui_env):
+    at = start()
+    assert at.radio(key="jenkinsfile_mode").value == "붙여넣기"
+    assert "Jenkinsfile 업로드" not in uploader_labels(at)
+
+    at = at.radio(key="jenkinsfile_mode").set_value("업로드").run()
+    assert "Jenkinsfile 업로드" in uploader_labels(at)
+    assert not [t for t in at.text_area if t.key == "jenkinsfile_text"]
+
+
+def test_shared_library_is_in_collapsed_advanced_section(ui_env):
+    at = start()
+    advanced = next(e for e in at.expander if e.label == "고급 기능")
+    assert not advanced.proto.expanded  # 기본으로 접혀 있음
+    labels = [u.proto.label for u in advanced.get("file_uploader")]
+    assert any("Shared Library" in label for label in labels)
+
+
+# --- 변환 기록 탭 -------------------------------------------------------------
+
+
+def test_conversion_is_saved_and_shown_in_history(ui_env, isolated_history):
+    ui_env([[]])
+    at = convert(start(), JENKINSFILE_MIN + f"\n// token {FAKE_TOKEN}\n")
+
+    files = list(isolated_history.glob("*.json"))
+    assert len(files) == 1
+    assert FAKE_TOKEN not in files[0].read_text(encoding="utf-8")  # 마스킹한 뒤 저장
+
+    labels = [o for o in at.selectbox(key="history_select").options]
+    assert len(labels) == 1 and "붙여넣기" in labels[0] and "통과" in labels[0]
+    bodies = html_bodies(at)
+    assert bodies.count(f'<td class="src">{GUIDE}:239</td>') == 2  # 변환 탭과 기록 탭
+    assert FAKE_TOKEN not in all_text(at)
+
+
+def test_history_tab_empty(ui_env):
+    at = start()
+    assert any("변환 기록이 없습니다" in i.value for i in at.info)

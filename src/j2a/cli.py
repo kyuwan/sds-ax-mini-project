@@ -9,6 +9,7 @@ from j2a.config import ConfigError, load_settings
 from j2a.graph.builder import build_graph, run_conversion, run_request
 from j2a.graph.nodes.guard import GuardError
 from j2a.graph.nodes.report import build_report
+from j2a.history import save_conversion
 from j2a.llm import get_embeddings
 from j2a.logging_setup import log_event, setup_logging
 from j2a.masking import mask
@@ -121,6 +122,7 @@ def convert(
     except GuideIndexMissing as exc:
         typer.echo(f"{exc} 먼저 `j2a index`를 실행하세요.", err=True)
         raise typer.Exit(code=1) from exc
+    save_conversion(state, jenkinsfile.name, "cli")
 
     report = build_report(state)
     report_path = report_path_for(output) if output is not None else None

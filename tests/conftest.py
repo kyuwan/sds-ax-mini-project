@@ -19,6 +19,16 @@ def isolated_logs(tmp_path, monkeypatch):
         handler.close()
 
 
+@pytest.fixture(autouse=True)
+def isolated_history(tmp_path, monkeypatch):
+    """테스트가 실제 `history/`에 변환 기록을 남기지 않도록 경로를 임시 폴더로 바꾼다."""
+    from j2a import history
+
+    history_dir = tmp_path / "history"
+    monkeypatch.setattr(history, "HISTORY_DIR", history_dir)
+    return history_dir
+
+
 @pytest.fixture
 def workspace(tmp_path, monkeypatch):
     """가이드와 allowlist 사본이 있는 임시 작업 폴더로 옮긴다.

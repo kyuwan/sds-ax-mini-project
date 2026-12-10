@@ -133,7 +133,7 @@ def test_convert_secret_fixture_leaves_no_secret_in_logs(isolated_logs, monkeypa
     events = [r["event"] for r in read_lines(isolated_logs)]
     for event in ("cli.convert", "request.start", "input.masked", "validation.result"):
         assert event in events
-    assert events[-1] == "request.end"
+    assert events[-2:] == ["request.end", "history.saved"]  # 변환 기록은 요청이 끝난 뒤 저장
     records = read_lines(isolated_logs)
     req_ids = {r["request_id"] for r in records if r["event"] != "cli.convert"}
     assert len(req_ids) == 1 and None not in req_ids

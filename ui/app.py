@@ -13,6 +13,8 @@ from j2a.graph.agents.qa import NO_SOURCES, group_sources
 from j2a.graph.builder import build_graph, run_conversion, run_request
 from j2a.graph.nodes.guard import GuardError
 from j2a.graph.nodes.report import build_report
+from j2a.graph.state import Citation
+from j2a.history import MAX_RECORDS, list_records, save_conversion
 from j2a.llm import get_embeddings
 from j2a.logging_setup import log_event, setup_logging
 from j2a.masking import mask
@@ -25,6 +27,8 @@ from j2a.tools.guide_search import GuideIndexMissing
 from j2a.yaml_lines import annotate
 
 DEFAULT_NAME = "ci"
+PASTE = "붙여넣기"
+UPLOAD = "업로드"
 YAML_TABLE_CSS = """
 <style>
 .j2a-yml-wrap { background: #fff; border: 1px solid #D5DBE4; border-radius: 4px;
@@ -41,9 +45,12 @@ YAML_TABLE_CSS = """
 """
 HEADER_CSS = """
 <style>
+/* Streamlit 기본 상단 바와 본문 위 여백을 없애 헤더를 화면 맨 위에 붙인다 */
+[data-testid="stHeader"] { display: none; }
+[data-testid="stMainBlockContainer"], .block-container { padding-top: 0.6rem !important; }
 .j2a-header { background: linear-gradient(90deg, #14213D 0%, #1F4E9C 100%); color: #fff;
-  padding: 1rem 1.4rem; border-radius: 4px; display: flex; align-items: center;
-  justify-content: space-between; margin-bottom: 0.4rem; }
+  padding: 0.8rem 1.4rem; border-radius: 4px; display: flex; align-items: center;
+  justify-content: space-between; margin: 0; }
 .j2a-header .title { font-size: 1.35rem; font-weight: 700; letter-spacing: -0.01em; }
 .j2a-header .sub { font-size: 0.85rem; color: #C9D6EE; margin-top: 0.15rem; }
 .j2a-header .right { text-align: right; }
@@ -76,14 +83,20 @@ def prepare(settings, *groups: str) -> None:
 # --- 변환 탭 ---------------------------------------------------------------
 
 
-def run_convert(settings, jenkinsfile: str, lib_zip: bytes | None) -> dict:
-    """`j2a convert`와 같은 흐름으로 변환하고, 화면에 쓸 값(모두 마스킹)을 돌려준다."""
+def run_convert(
+    settings, jenkinsfile: str, lib_zip: bytes | None, source_name: str = "붙여넣기"
+) -> dict:
+    """`j2a convert`와 같은 흐름으로 변환하고 기록을 남긴다.
+
+    화면에 쓸 값(모두 마스킹)을 돌려준다.
+    """
     shared_lib = load_shared_lib_zip(lib_zip) if lib_zip is not None else None
     prepare(settings, "bedrock", "actionlint")
     try:
         state = run_conversion(jenkinsfile, graph=build_graph(), shared_lib=shared_lib)
     except GuideIndexMissing as exc:
         raise StopRequest(f"{exc} 먼저 `j2a index`를 실행하세요.") from exc
+    save_conversion(state, source_name, "ui")
     result = state.get("result")
     passed = not state.get("validation_errors") and result is not None
     return {
@@ -110,7 +123,8 @@ def yaml_table(yml: str, citations) -> tuple[str, list]:
     return YAML_TABLE_CSS + table, unplaced
 
 
-def show_convert_result(out: dict) -> None:
+def show_convert_result(out: dict, key: str = "convert") -> None:
+    """변환 결과 화면. 변환 탭과 변환 기록 탭이 같이 쓴다(key로 위젯 이름을 나눈다)."""
     if out["passed"]:
         st.success("변환과 검증(actionlint·인용 검사)을 통과했습니다.")
     else:
@@ -143,6 +157,7 @@ def show_convert_result(out: dict) -> None:
             file_name=f"{name}.yml",
             mime="text/yaml",
             disabled=not out["passed"],
+            key=f"{key}_download_yml",
         )
     with col_report:
         st.download_button(
@@ -150,6 +165,7 @@ def show_convert_result(out: dict) -> None:
             data=out["report"] + "\n",
             file_name=f"{name}.report.md",
             mime="text/markdown",
+            key=f"{key}_download_report",
         )
     st.divider()
     st.markdown(out["report"])
@@ -157,35 +173,55 @@ def show_convert_result(out: dict) -> None:
 
 def convert_tab(settings) -> None:
     st.caption(
-        "Jenkinsfile을 올리거나 붙여 넣으면 GitHub Actions 워크플로로 바꾸고, "
+        "Jenkinsfile을 붙여 넣거나 올리면 GitHub Actions 워크플로로 바꾸고, "
         "yml 줄마다 근거를 표시합니다."
     )
     source_col, option_col = st.columns([3, 2])
     with source_col, st.container(border=True):
         st.markdown("**① Jenkinsfile**")
-        uploaded = st.file_uploader("Jenkinsfile 업로드", key="jenkinsfile_upload")
-        pasted = st.text_area("또는 붙여 넣기", height=200, key="jenkinsfile_text")
-    with option_col, st.container(border=True):
-        st.markdown("**② Shared Library (선택)**")
-        lib = st.file_uploader(
-            "vars/·src/ 구조를 그대로 묶은 zip",
-            type=["zip"],
-            key="lib_upload",
+        mode = st.radio(
+            "입력 방식",
+            [PASTE, UPLOAD],
+            horizontal=True,
+            key="jenkinsfile_mode",
+            label_visibility="collapsed",
         )
-        st.caption("없으면 Shared Library 호출은 TODO로 남깁니다.")
-        st.markdown("**③ 실행**")
+        if mode == UPLOAD:
+            uploaded = st.file_uploader("Jenkinsfile 업로드", key="jenkinsfile_upload")
+            text = uploaded.getvalue().decode("utf-8") if uploaded is not None else ""
+            source_name = uploaded.name if uploaded is not None else UPLOAD
+        else:
+            text = st.text_area(
+                "Jenkinsfile 붙여 넣기",
+                height=220,
+                key="jenkinsfile_text",
+                label_visibility="collapsed",
+                placeholder="pipeline { ... }",
+            )
+            source_name = PASTE
+    with option_col, st.container(border=True):
+        st.markdown("**② 실행**")
         clicked = st.button("변환", type="primary", key="convert_button", width="stretch")
         st.caption("actionlint와 인용 검사를 통과할 때까지 최대 3회 시도합니다.")
+        with st.expander("고급 기능", expanded=False):
+            lib = st.file_uploader(
+                "Shared Library: vars/·src/ 구조를 그대로 묶은 zip",
+                type=["zip"],
+                key="lib_upload",
+            )
+            st.caption("없으면 Shared Library 호출은 TODO로 남깁니다.")
     if clicked:
-        text = uploaded.getvalue().decode("utf-8") if uploaded is not None else pasted
         if not text.strip():
-            st.warning("Jenkinsfile을 올리거나 붙여 넣으세요.")
+            st.warning("Jenkinsfile을 붙여 넣거나 올리세요.")
         else:
             log_event("ui.convert", chars=len(text), lib=lib is not None)
             try:
                 with st.spinner("변환하고 검증하는 중입니다… (1~2분 걸릴 수 있습니다)"):
                     out = run_convert(
-                        settings, text.replace("\r\n", "\n"), lib.getvalue() if lib else None
+                        settings,
+                        text.replace("\r\n", "\n"),
+                        lib.getvalue() if lib else None,
+                        source_name,
                     )
                 st.session_state["convert"] = out
             except (StopRequest, SharedLibError) as exc:
@@ -246,8 +282,25 @@ def ask_tab(settings) -> None:
     )
     chat = st.session_state.setdefault("chat", [])
     history = st.container()
-    question = st.chat_input("질문을 입력하세요", key="ask_input")
-    if question and question.strip():
+    with st.form("ask_form", clear_on_submit=True, border=True):
+        text_col, button_col = st.columns([6, 1], vertical_alignment="bottom")
+        with text_col:
+            question = st.text_area(
+                "질문",
+                key="ask_input",
+                height=80,
+                label_visibility="collapsed",
+                placeholder="질문을 입력하세요 (Ctrl+Enter로 보내기)",
+            )
+        with button_col:
+            submitted = st.form_submit_button(
+                "질문하기",
+                type="primary",
+                icon=":material/forum:",
+                width="stretch",
+                key="ask_button",
+            )
+    if submitted and question and question.strip():
         log_event("ui.ask", question_chars=len(question))
         chat.append({"role": "user", "kind": "question", "content": mask(question)})
         try:
@@ -258,6 +311,45 @@ def ask_tab(settings) -> None:
     with history:
         for message in chat:
             show_message(message)
+
+
+# --- 변환 기록 탭 ------------------------------------------------------------
+
+
+def record_label(record: dict) -> str:
+    when = record.get("created_at", "")[:19].replace("T", " ")
+    status = "통과" if record.get("passed") else "실패"
+    return mask(
+        f"{when} UTC · {record.get('source_name', '-')} · {status} "
+        f"(시도 {record.get('attempts', '-')}회) · {record.get('via', '-').upper()} · "
+        f"{record.get('request_id', '')[:8]}"
+    )
+
+
+def history_tab() -> None:
+    st.caption(
+        f"`j2a convert`와 변환 탭의 결과를 최근 {MAX_RECORDS}개까지 보관합니다. "
+        "모두 마스킹한 뒤 저장합니다."
+    )
+    records = list_records()
+    if not records:
+        st.info("아직 변환 기록이 없습니다.")
+        return
+    index = st.selectbox(
+        f"변환 기록 ({len(records)}건, 최신순)",
+        range(len(records)),
+        format_func=lambda i: record_label(records[i]),
+        key="history_select",
+    )
+    record = records[index]
+    out = {
+        "jenkinsfile": mask(record.get("jenkinsfile") or ""),
+        "yaml": mask(record["yaml"]) if record.get("yaml") is not None else None,
+        "citations": [Citation(**c) for c in record.get("citations") or []],
+        "report": mask(record.get("report") or ""),
+        "passed": bool(record.get("passed")),
+    }
+    show_convert_result(out, key="history")
 
 
 # --- 다시 색인 (T29a) ---------------------------------------------------------
@@ -346,7 +438,8 @@ def header_html(settings) -> str:
         HEADER_CSS
         + '<div class="j2a-header"><div>'
         + '<div class="title">J2A · Jenkins → GitHub Actions 전환 포털</div>'
-        + '<div class="sub">변환: Jenkinsfile → 워크플로 yml · 질문하기: 전환 관련 질의응답</div>'
+        + '<div class="sub">변환: Jenkinsfile → 워크플로 yml · 질문하기: 전환 관련 질의응답'
+        + " · 변환 기록: 최근 변환 다시 보기</div>"
         + '</div><div class="right">'
         + '<span class="badge">DEMO</span><span class="badge">localhost 전용</span>'
         + '<span class="badge">비밀값 마스킹</span>'
@@ -366,11 +459,13 @@ def main() -> None:
     st.html(header_html(settings))
     if not index_gate(settings):
         st.stop()
-    tab_convert, tab_ask = st.tabs(["변환", "질문하기"])
+    tab_convert, tab_ask, tab_history = st.tabs(["변환", "질문하기", "변환 기록"])
     with tab_convert:
         convert_tab(settings)
     with tab_ask:
         ask_tab(settings)
+    with tab_history:
+        history_tab()
 
 
 main()
