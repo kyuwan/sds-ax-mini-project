@@ -39,23 +39,18 @@ YAML_TABLE_CSS = """
 .j2a-yml tr:hover { background: #EEF3FB; }
 </style>
 """
-HEADER_HTML = """
+HEADER_CSS = """
 <style>
 .j2a-header { background: linear-gradient(90deg, #14213D 0%, #1F4E9C 100%); color: #fff;
   padding: 1rem 1.4rem; border-radius: 4px; display: flex; align-items: center;
   justify-content: space-between; margin-bottom: 0.4rem; }
 .j2a-header .title { font-size: 1.35rem; font-weight: 700; letter-spacing: -0.01em; }
 .j2a-header .sub { font-size: 0.85rem; color: #C9D6EE; margin-top: 0.15rem; }
+.j2a-header .right { text-align: right; }
+.j2a-header .meta { font-size: 0.78rem; color: #C9D6EE; margin-top: 0.35rem; }
 .j2a-header .badge { font-size: 0.75rem; border: 1px solid rgba(255,255,255,0.45);
   padding: 0.15rem 0.55rem; border-radius: 3px; margin-left: 0.35rem; color: #E4ECFA; }
 </style>
-<div class="j2a-header">
-  <div>
-    <div class="title">J2A · Jenkins → GitHub Actions 전환 포털</div>
-    <div class="sub">사내 전환 가이드 기반 변환 · 출처 검증 · 질의응답</div>
-  </div>
-  <div><span class="badge">DEMO</span><span class="badge">localhost</span></div>
-</div>
 """
 
 
@@ -337,28 +332,27 @@ def index_gate(settings) -> bool:
 # --- 화면 조립 ---------------------------------------------------------------
 
 
-def sidebar(settings) -> None:
-    """시스템 이름, 메뉴 설명, 가이드 색인 상태. 표시만 하고 판정은 하지 않는다."""
-    with st.sidebar:
-        st.markdown("### J2A")
-        st.caption("Jenkins → GitHub Actions 전환 Agent")
-        st.divider()
-        st.markdown("**메뉴**")
-        st.markdown("- **변환**: Jenkinsfile → 워크플로 yml\n- **질문하기**: 전환 관련 질의응답")
-        st.divider()
-        st.markdown("**가이드 색인**")
-        manifest = read_manifest(settings.chroma_persist_dir) or {}
-        if manifest:
-            st.caption(
-                mask(
-                    f"색인 시각 {manifest.get('indexed_at', '-')}  \n"
-                    f"chunk {manifest.get('chunks', '-')}개"
-                )
-            )
-        else:
-            st.caption("색인이 없습니다.")
-        st.divider()
-        st.caption("데모 환경 · localhost 전용  \n화면의 비밀값은 모두 마스킹됩니다.")
+def header_html(settings) -> str:
+    """상단 헤더: 시스템 이름, 메뉴, 환경, 가이드 색인 상태. 표시만 하고 판정은 하지 않는다."""
+    manifest = read_manifest(settings.chroma_persist_dir) or {}
+    if manifest:
+        index_info = (
+            f"가이드 색인 {manifest.get('indexed_at', '-')} · chunk {manifest.get('chunks', '-')}개"
+        )
+    else:
+        index_info = "가이드 색인 없음"
+    index_info = html.escape(mask(index_info))
+    return (
+        HEADER_CSS
+        + '<div class="j2a-header"><div>'
+        + '<div class="title">J2A · Jenkins → GitHub Actions 전환 포털</div>'
+        + '<div class="sub">변환: Jenkinsfile → 워크플로 yml · 질문하기: 전환 관련 질의응답</div>'
+        + '</div><div class="right">'
+        + '<span class="badge">DEMO</span><span class="badge">localhost 전용</span>'
+        + '<span class="badge">비밀값 마스킹</span>'
+        + f'<div class="meta">{index_info}</div>'
+        + "</div></div>"
+    )
 
 
 def main() -> None:
@@ -366,12 +360,10 @@ def main() -> None:
         page_title="J2A · Jenkins → GitHub Actions 전환",
         page_icon="🔁",
         layout="wide",
-        initial_sidebar_state="expanded",
     )
     settings = load_settings()
     setup_logging(settings)
-    st.html(HEADER_HTML)
-    sidebar(settings)
+    st.html(header_html(settings))
     if not index_gate(settings):
         st.stop()
     tab_convert, tab_ask = st.tabs(["변환", "질문하기"])

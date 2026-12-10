@@ -15,7 +15,7 @@ gatherUsageStats = false
 # 이 서비스는 사내 localhost 전용이라 외부 배포 경로를 화면에 두지 않는다.
 toolbarMode = "viewer"
 
-# 사내 업무 시스템 느낌의 테마: 옅은 회색 바탕, 흰 입력 칸, 남색 사이드바, 각진 모서리
+# 사내 업무 시스템 느낌의 테마: 옅은 회색 바탕, 흰 입력 칸, 각진 모서리 (사이드바는 쓰지 않음)
 [theme]
 base = "light"
 primaryColor = "#1F4E9C"
@@ -30,12 +30,3 @@ baseRadius = "small"
 baseFontSize = 15
 font = "sans-serif"
 codeFont = "monospace"
-
-[theme.sidebar]
-backgroundColor = "#14213D"
-secondaryBackgroundColor = "#1E2D4F"
-textColor = "#E4E9F2"
-primaryColor = "#7FA8F0"
-linkColor = "#9DBDF5"
-borderColor = "#2C3D63"
-codeBackgroundColor = "#1E2D4F"

@@ -306,6 +306,8 @@ def test_tabs_open_when_index_current(indexed):
     at = start()
     assert not at.exception
     assert [t.label for t in at.tabs] == ["변환", "질문하기"]
+    assert "chunk 16개" in html_bodies(at)  # 상단 헤더에 색인 상태
+    assert not at.sidebar  # 사이드바는 쓰지 않는다
 
 
 def test_changed_guide_blocks_tabs_and_reindex_reopens(indexed):
