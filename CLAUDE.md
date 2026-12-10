@@ -58,7 +58,7 @@ src/j2a/
   middleware.py      # MaskingMiddleware, LoggingMiddleware (masking.py를 공유)
   citation.py        # 출처 인용 검사기
   rag/               # chunker.py(H2 분할), index.py(색인·해시 검사), allowlist.py(Action 표 → yaml)
-  tools/             # guide_search, docs_search, actionlint, github_mcp
+  tools/             # guide_search, allowlist_lookup, docs_search, actionlint, github_mcp
   graph/
     state.py         # J2AState, ConvertResult, ReviewDecision
     builder.py       # StateGraph 조립, 라우팅, 재시도 루프, checkpointer
@@ -114,7 +114,7 @@ tests/
 - **인용 검사기와 allowlist**
   - 인용 검사기는 Chroma를 거치지 않고 파일을 직접 읽어 `파일:줄`을 확인합니다.
   - `actions_allowlist.yaml` 맨 위에는 생성에 쓴 md 해시를 기록합니다.
-  - allowlist는 RAG로 검색하지 않습니다. 파일 전체를 Converter 프롬프트와 검사기에 넣습니다.
+  - allowlist는 RAG로 검색하지 않습니다. Converter는 `list_allowed_actions` tool로 짧은 목록(`uses`·용도·`source`)을 조회하고, 검사기는 파일 전체를 읽습니다. 프롬프트에는 목록을 넣지 않습니다.
 
 ## 테스트 (pytest)
 

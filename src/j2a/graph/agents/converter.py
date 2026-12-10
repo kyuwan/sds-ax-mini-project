@@ -1,6 +1,7 @@
 """Converter 서브 에이전트: Jenkinsfile → `ConvertResult` (SERVICE.md 4.4절).
 
-- tool은 `search_internal_guide` 하나뿐이다. GitHub tool은 넘기지 않는다.
+- tool은 `search_internal_guide`(가이드 검색)와 `list_allowed_actions`(Action 목록 조회) 둘뿐이다.
+  GitHub tool은 넘기지 않는다. Action 목록은 프롬프트에 넣지 않고 tool로 조회한다.
 - 구조화 출력은 `ProviderStrategy(ConvertResult)`로 명시한다 (CLAUDE.md 구조화 출력 항목).
 - 마스킹·로깅 미들웨어(`j2a.middleware`)를 붙여 LLM·tool로 오가는 텍스트를 가리고 호출을 기록한다.
 - Jenkinsfile은 마스킹한 뒤 줄 번호를 붙여 보낸다. 모델이 `Jenkinsfile:줄`로 인용하게 하기 위해서다.
@@ -19,6 +20,7 @@ from j2a.logging_setup import log_event
 from j2a.masking import mask
 from j2a.middleware import default_middleware
 from j2a.prompts import load_prompt
+from j2a.tools.allowlist_lookup import make_allowlist_tool
 from j2a.tools.guide_search import make_guide_search_tool
 
 JENKINSFILE_SOURCE = "Jenkinsfile"  # Jenkinsfile 인용에 쓰는 파일 이름 (`Jenkinsfile:줄`)
@@ -28,11 +30,19 @@ class ConverterError(RuntimeError):
     """Converter가 구조화 출력을 돌려주지 않았을 때 발생한다."""
 
 
+def default_tools() -> list[BaseTool]:
+    """Converter의 기본 tool. GitHub tool은 넣지 않는다."""
+    return [make_guide_search_tool(), make_allowlist_tool()]
+
+
 def build_converter(model: BaseChatModel | None = None, tools: list[BaseTool] | None = None):
-    """Converter 에이전트를 만든다. 인자를 비우면 Bedrock 모델과 기본 가이드 검색 tool을 쓴다."""
+    """Converter 에이전트를 만든다.
+
+    인자를 비우면 Bedrock 모델과 기본 tool(가이드 검색, Action 목록 조회)을 쓴다.
+    """
     return create_agent(
         model if model is not None else get_chat_model(),
-        tools=tools if tools is not None else [make_guide_search_tool()],
+        tools=tools if tools is not None else default_tools(),
         system_prompt=load_prompt("converter"),
         response_format=ProviderStrategy(ConvertResult),
         middleware=default_middleware(),
