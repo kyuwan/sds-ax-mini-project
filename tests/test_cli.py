@@ -11,8 +11,7 @@ from j2a.cli import app
 from j2a.graph.agents.converter import build_converter
 from j2a.graph.builder import build_graph
 from j2a.graph.nodes import validator as validator_mod
-from j2a.graph.nodes.report import build_convert_report
-from j2a.graph.state import ConvertResult
+from j2a.graph.nodes.report import SECTIONS
 from j2a.tools.guide_search import GuideIndexMissing
 
 runner = CliRunner()
@@ -154,6 +153,11 @@ def test_convert_writes_output_and_report(fake_convert, tmp_path):
     assert "시도 1회" in result.output
     assert "TODO(j2a): retry(2)" in result.output
     assert "API_TOKEN" in result.output
+    # (T20) 보고서 다섯 항목 제목이 화면과 저장한 보고서 모두에 있다
+    saved = (tmp_path / "sub" / "out.report.md").read_text(encoding="utf-8")
+    for title in SECTIONS:
+        assert f"## {title}" in result.output
+        assert f"## {title}" in saved
 
 
 def test_convert_without_output_prints_yml(fake_convert):
@@ -176,6 +180,9 @@ def test_convert_fails_after_three_attempts(fake_convert, tmp_path):
     assert not out.exists()
     assert "PR로 만들 수 없습니다" in result.output
     assert ERR in result.output
+    # yml은 남기지 않고 보고서만 남긴다
+    saved = (tmp_path / "out.report.md").read_text(encoding="utf-8")
+    assert "PR로 만들 수 없습니다" in saved
 
 
 def test_convert_missing_input_file(tmp_path):
@@ -212,20 +219,6 @@ def test_convert_without_index(monkeypatch):
     result = runner.invoke(app, ["convert", FIXTURE])
     assert result.exit_code == 1
     assert "j2a index" in result.output
-
-
-def test_build_convert_report():
-    result = ConvertResult(
-        workflow_yaml=YML,
-        citations=[],
-        todos=[],
-        unconverted=[],
-        secrets_to_register=[],
-    )
-    report = build_convert_report({"result": result, "attempts": 2})
-    assert "actionlint 통과 (시도 3회)" in report
-    assert "- 없음" in report
-    assert "등록할 secret" not in report
 
 
 # --- 해시 검사 (SERVICE.md 5.3절) -------------------------------------------

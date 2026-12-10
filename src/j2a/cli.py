@@ -7,7 +7,7 @@ import typer
 
 from j2a.config import ConfigError, load_settings
 from j2a.graph.builder import build_graph, run_conversion
-from j2a.graph.nodes.report import build_convert_report
+from j2a.graph.nodes.report import build_report
 from j2a.llm import get_embeddings
 from j2a.logging_setup import log_event, setup_logging
 from j2a.masking import mask
@@ -70,7 +70,8 @@ def convert(
 ) -> None:
     """Jenkinsfile을 GitHub Actions 워크플로로 변환합니다.
 
-    보고서는 표준 오류로 출력합니다. 3회 검증에 실패하면 yml을 저장하지 않고 종료 코드 1로 끝납니다.
+    보고서는 표준 오류로 출력하고, `-o`를 주면 yml 옆에 `<이름>.report.md`로도 저장합니다.
+    3회 검증에 실패하면 yml은 저장하지 않고 보고서만 남긴 뒤 종료 코드 1로 끝납니다.
     """
     settings = load_settings()
     setup_logging(settings)
@@ -93,16 +94,29 @@ def convert(
         typer.echo(f"{exc} 먼저 `j2a index`를 실행하세요.", err=True)
         raise typer.Exit(code=1) from exc
 
+    report = build_report(state)
+    report_path = report_path_for(output) if output is not None else None
+    if report_path is not None:
+        report_path.parent.mkdir(parents=True, exist_ok=True)
+        report_path.write_text(report + "\n", encoding="utf-8", newline="\n")
+
     result = state.get("result")
     if state.get("validation_errors") or result is None:
-        typer.echo(mask(state.get("answer") or "변환에 실패했습니다."), err=True)
+        typer.echo(report, err=True)
+        if report_path is not None:
+            typer.echo(f"보고서를 저장했습니다 → {report_path}", err=True)
         raise typer.Exit(code=1)
 
     yml = mask(result.workflow_yaml)
     if output is not None:
-        output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(yml, encoding="utf-8", newline="\n")
         typer.echo(f"yml을 저장했습니다 → {output}", err=True)
+        typer.echo(f"보고서를 저장했습니다 → {report_path}", err=True)
     else:
         typer.echo(yml)
-    typer.echo(build_convert_report(state), err=True)
+    typer.echo(report, err=True)
+
+
+def report_path_for(output: Path) -> Path:
+    """yml 저장 경로 옆의 보고서 경로. 예: ci.yml → ci.report.md"""
+    return output.with_name(f"{output.stem}.report.md")
