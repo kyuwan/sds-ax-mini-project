@@ -1,6 +1,7 @@
 """Guard 노드 테스트 (T23). 가짜 구조화 출력 모델을 쓴다(네트워크 없음)."""
 
 import pytest
+from fakes import FakeGuardModel
 
 from j2a.graph.nodes.guard import (
     REFUSAL_MESSAGE,
@@ -16,26 +17,6 @@ from j2a.graph.state import GuardDecision
 from j2a.llm import STRUCTURED_OUTPUT_METHOD
 
 FAKE_TOKEN = "ghp_" + "a1B2c3D4" * 5
-
-
-class FakeGuardModel:
-    """`with_structured_output`만 흉내 낸다. 받은 스키마·방식·메시지를 기록한다."""
-
-    def __init__(self, reply):
-        self.reply = reply
-        self.schema = None
-        self.method = None
-        self.seen: list = []
-
-    def with_structured_output(self, schema, method=None):
-        self.schema, self.method = schema, method
-        return self
-
-    def invoke(self, messages):
-        self.seen.append(messages)
-        if isinstance(self.reply, Exception):
-            raise self.reply
-        return self.reply
 
 
 def decision(in_scope=True, intent="qa", repo=None, reason="이유") -> GuardDecision:

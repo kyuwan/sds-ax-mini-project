@@ -80,11 +80,12 @@ tests/
   ```python
   class J2AState(TypedDict):
       request_id: str               # = checkpointer thread_id
-      intent: Literal["convert", "pr", "qa", "refuse"]
+      intent: Literal["convert", "pr", "qa", "refuse"] | None  # 미리 정하면 Guard를 건너뜀
       user_input: str               # 마스킹을 거친 입력
       jenkinsfile: str | None
       shared_lib: dict[str, str] | None  # SL 파일 경로(vars/…, src/…) → 텍스트 (--lib)
       repo: str | None              # pr일 때 "owner/repo"
+      guard: GuardDecision | None   # Guard 판정 {in_scope, intent, repo, reason} (보정 후)
       result: ConvertResult | None  # workflow_yaml, citations, todos, unconverted, secrets_to_register
       converter_messages: list[AnyMessage]  # Converter 대화 이력. 재시도 때 오류 메시지를 덧붙임
       validation_errors: list[str]
@@ -94,6 +95,7 @@ tests/
       pr_url: str | None
   ```
 
+  - 의도가 정해진 요청(`j2a convert`, UI 변환 탭)은 Guard LLM을 부르지 않습니다. 자유 입력(`j2a ask`, UI 질문하기)만 Guard가 판정합니다. LLM 판정 뒤에는 코드로 보정합니다(범위 밖이면 `refuse`, 범위 안인데 `refuse`면 `qa`, 저장소는 `owner/repo` 형식만).
   - `citations`는 `[{yaml_path, value, source: "file:line"}]` 형식입니다. SL 파일은 `vars/deployApp.groovy:12`처럼 lib 디렉터리 기준 경로로 인용합니다.
 - **휴먼 인 더 루프**
   - Human Review는 `interrupt()`로 멈추고 `Command(resume=...)`로 이어 갑니다.

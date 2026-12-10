@@ -24,3 +24,23 @@ class FakeAgentModel(GenericFakeChatModel):
 
 def fake_agent_model(responses) -> FakeAgentModel:
     return FakeAgentModel(messages=iter(responses), seen=[], bound={})
+
+
+class FakeGuardModel:
+    """`with_structured_output`만 흉내 낸다. 받은 스키마·방식·메시지를 기록한다."""
+
+    def __init__(self, reply):
+        self.reply = reply
+        self.schema = None
+        self.method = None
+        self.seen: list = []
+
+    def with_structured_output(self, schema, method=None):
+        self.schema, self.method = schema, method
+        return self
+
+    def invoke(self, messages):
+        self.seen.append(messages)
+        if isinstance(self.reply, Exception):
+            raise self.reply
+        return self.reply
