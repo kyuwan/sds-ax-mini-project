@@ -9,7 +9,7 @@
 - 인용 검사에는 상태의 마스킹된 Jenkinsfile을 쓴다. Converter가 본 텍스트와 같아야 줄 번호가 맞는다.
 """
 
-from j2a.citation import check_citations
+from j2a.citation import check_citations, check_edited_workflow
 from j2a.graph.state import J2AState
 from j2a.logging_setup import log_event
 from j2a.tools.actionlint import validate_workflow
@@ -53,3 +53,27 @@ def build_feedback_message(errors: list[str]) -> str:
         "근거가 없는 값이면 지우고 TODO로 남긴다.\n\n"
         f"오류 목록:\n{lines}"
     )
+
+
+EDIT_TAG = "[수정 검증]"
+
+
+def review_validator_node(state: J2AState) -> dict:
+    """사람이 승인 화면에서 고친 yml을 검증한다 (SERVICE.md 3.2절 수정).
+
+    actionlint, `uses` allowlist, `secrets.*` 이름 규칙만 본다. 사람이 바꾼 값은 출처 근거
+    검사에서 빼고 `edited_paths`로 남긴다. 결과와 관계없이 Human Review로 돌아가고
+    `attempts`는 늘리지 않는다.
+    """
+    result = state["result"]
+    lint = validate_workflow(result.workflow_yaml)
+    rule_errors, kept, edited = check_edited_workflow(
+        result, state.get("jenkinsfile") or "", shared_lib=state.get("shared_lib")
+    )
+    errors = [f"{ACTIONLINT_TAG} {e}" for e in lint] + [f"{EDIT_TAG} {e}" for e in rule_errors]
+    log_event("review.edit_validated", passed=not errors, errors=errors, edited=len(edited))
+    return {
+        "edit_errors": errors,
+        "edited_paths": edited,
+        "result": result.model_copy(update={"citations": kept}),
+    }

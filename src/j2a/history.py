@@ -1,7 +1,8 @@
 """변환 기록 (SERVICE.md 3.5절 변환 기록 탭).
 
-`j2a convert`와 UI 변환 탭이 변환을 마칠 때마다 결과를 `history/`에 요청 하나당 JSON 파일
-하나로 남긴다. 저장 전에 모든 텍스트를 마스킹한다. 최근 `MAX_RECORDS`개만 두고 오래된 것은 지운다.
+`j2a convert`·`j2a pr`과 UI가 변환(또는 PR 요청)을 마칠 때마다 결과를 `history/`에
+요청 하나당 JSON 파일 하나로 남긴다. 저장 전에 모든 텍스트를 마스킹한다.
+최근 `MAX_RECORDS`개만 두고 오래된 것은 지운다.
 """
 
 import json
@@ -48,6 +49,21 @@ def build_record(state: J2AState, source_name: str, via: str) -> dict[str, Any]:
         "citations": [c.model_dump() for c in result.citations] if result is not None else [],
         "report": build_report(state),
     }
+    if state.get("intent") == "pr":
+        # PR 경로: 승인·거부·실패 결과를 함께 남긴다. 거부한 yml과 보고서도 여기 남는다(3.2절).
+        review = state.get("review") or {}
+        target = state.get("pr_target") or {}
+        record["pr"] = {
+            "repo": state.get("repo"),
+            "status": state.get("pr_status"),
+            "url": state.get("pr_url"),
+            "branch": target.get("branch"),
+            "path": target.get("path"),
+            "decision": review.get("decision"),
+            "reviewer": review.get("reviewer"),
+            "decided_at": review.get("decided_at"),
+            "edited_paths": list(state.get("edited_paths") or []),
+        }
     return _masked(record)
 
 

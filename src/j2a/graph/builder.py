@@ -27,7 +27,7 @@ from j2a.graph.nodes.human_review import (
     route_after_prepare,
 )
 from j2a.graph.nodes.report import failure_report_node
-from j2a.graph.nodes.validator import MAX_ATTEMPTS, validator_node
+from j2a.graph.nodes.validator import MAX_ATTEMPTS, review_validator_node, validator_node
 from j2a.graph.state import Intent, J2AState
 from j2a.logging_setup import bind_request_id, log_event
 from j2a.masking import MASK, mask
@@ -113,6 +113,11 @@ def route_after_validation(
     return "failure_report"
 
 
+def route_after_edit(state: J2AState) -> Literal["review_prepare", "human_review"]:
+    """수정 검증 뒤: 이름도 바꿨으면 GitHub 확인부터 다시, 아니면 승인 화면으로 (실패해도)."""
+    return "review_prepare" if state.get("pr_target") is None else "human_review"
+
+
 def build_graph(
     converter_agent=None,
     guard_model=None,
@@ -142,6 +147,7 @@ def build_graph(
     graph.add_node("failure_report", failure_report_node)
     graph.add_node("review_prepare", make_review_prepare_node(github_review))
     graph.add_node("human_review", human_review_node)
+    graph.add_node("review_validator", review_validator_node)
 
     graph.add_edge(START, "mask_input")
     graph.add_conditional_edges("mask_input", route_after_mask, {"guard": "guard", **routes})
@@ -162,6 +168,11 @@ def build_graph(
     graph.add_edge("failure_report", END)
     graph.add_conditional_edges(
         "review_prepare", route_after_prepare, {"human_review": "human_review", END: END}
+    )
+    graph.add_conditional_edges(
+        "review_validator",
+        route_after_edit,
+        {"review_prepare": "review_prepare", "human_review": "human_review"},
     )
     return graph.compile(checkpointer=checkpointer)
 
