@@ -41,6 +41,27 @@ class ConvertResult(BaseModel):
     )
 
 
+Intent = Literal["convert", "pr", "qa", "refuse"]
+
+
+class GuardDecision(BaseModel):
+    """Guard의 주제·의도 판정 (SERVICE.md 4.4절). 구조화 출력 스키마이기도 하다."""
+
+    in_scope: bool = Field(
+        description=(
+            "질문이 GitHub(저장소, PR, Actions 등), Jenkins, "
+            "Jenkins → Actions 전환에 관한 것이면 true"
+        )
+    )
+    intent: Intent = Field(
+        description="convert: Jenkinsfile 변환, pr: 변환 후 PR 생성, qa: 질문 답변, refuse: 범위 밖"
+    )
+    repo: str | None = Field(
+        description="PR을 만들 저장소 `owner/repo`. 입력에 없으면 null. 추측하지 않는다"
+    )
+    reason: str = Field(description="판정 이유 한 문장")
+
+
 class ReviewDecision(TypedDict):
     """Human Review 결정 (3단계에서 사용)."""
 
@@ -52,11 +73,12 @@ class ReviewDecision(TypedDict):
 
 class J2AState(TypedDict):
     request_id: str  # = checkpointer thread_id
-    intent: Literal["convert", "pr", "qa", "refuse"]
+    intent: Intent | None  # 미리 정하면(CLI 변환 등) Guard를 건너뛴다
     user_input: str  # 마스킹을 거친 입력
     jenkinsfile: str | None
     shared_lib: dict[str, str] | None  # SL 파일 경로(`vars/…`, `src/…`) → 텍스트. 없으면 None
     repo: str | None  # pr일 때 "owner/repo"
+    guard: GuardDecision | None  # Guard 판정(보정 후). Guard를 건너뛰면 None
     result: ConvertResult | None
     converter_messages: list[AnyMessage]  # Converter 대화 이력(마스킹된 내용만). 재시도 때 덧붙임
     validation_errors: list[str]

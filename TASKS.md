@@ -59,7 +59,7 @@ SERVICE.md 13절을 작업 단위로 나눈 목록입니다. 한 번에 하나�
 
 ## M3. 2단계: Guard·질의응답·UI
 
-- [ ] **T23 Guard 노드**: `prompts/guard.md`, 구조화 출력 `{in_scope, intent, repo, reason}`, 거부 메시지(고정 문구 + 마스킹한 reason)
+- [x] **T23 Guard 노드**: `prompts/guard.md`, 구조화 출력 `{in_scope, intent, repo, reason}`, 거부 메시지(고정 문구 + 마스킹한 reason)
   - 확인: 가짜 LLM으로 범위 밖 → 거부 메시지에 고정 문구가 들어간 pytest
 - [ ] **T24 그래프 진입점을 Guard로**: 입력 마스킹 → Guard → convert / qa / refuse / pr인데 저장소 없음(되묻기) 라우팅
   - 확인: 의도별 경로 pytest 통과
