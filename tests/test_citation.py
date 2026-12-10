@@ -447,7 +447,6 @@ def test_other_field_with_non_default_guide_line_fails():
 
 def test_other_field_with_jenkinsfile_and_guide_rule_line_passes():
     # 출처는 Jenkinsfile, 근거는 가이드 규칙 줄 (경로 단위 근거 검사)
-    yml = YML_T18 + "    env:\n      MODE: false\n"
     yml = YML_T18.replace(
         "    timeout-minutes: 30\n", "    timeout-minutes: 30\n    cancel: false\n"
     )
