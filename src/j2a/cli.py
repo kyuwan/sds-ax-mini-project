@@ -11,7 +11,9 @@ from j2a.graph.nodes.report import build_convert_report
 from j2a.llm import get_embeddings
 from j2a.logging_setup import log_event, setup_logging
 from j2a.masking import mask
-from j2a.rag.index import build_index, load_chunks
+from j2a.rag.allowlist import AllowlistError
+from j2a.rag.index import run_index
+from j2a.rag.manifest import IndexOutdated, ensure_index_current
 from j2a.tools.guide_search import GuideIndexMissing
 
 app = typer.Typer(help="Jenkins → GitHub Actions 전환 Agent", no_args_is_help=True)
@@ -27,13 +29,33 @@ def index() -> None:
     except ConfigError as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=1) from exc
-    chunks = load_chunks()
-    files = len({c.source for c in chunks})
-    count = build_index(chunks, embeddings, settings.chroma_persist_dir)
-    log_event("index.built", files=files, chunks=count)
-    typer.echo(
-        f"가이드 {files}개 파일, chunk {count}개를 색인했습니다 → {settings.chroma_persist_dir}/"
+    try:
+        report = run_index(embeddings, settings.chroma_persist_dir)
+    except AllowlistError as exc:
+        log_event("index.failed", error=str(exc))
+        typer.echo(mask(f"Action 표 오류로 색인하지 않았습니다: {exc}"), err=True)
+        raise typer.Exit(code=1) from exc
+    log_event(
+        "index.built",
+        files=report.files,
+        chunks=report.chunks,
+        actions=report.actions,
+        added_uses=report.added_uses,
+        removed_uses=report.removed_uses,
     )
+    typer.echo(
+        f"가이드 {report.files}개 파일, chunk {report.chunks}개, Action {report.actions}개를 "
+        f"색인했습니다 → {settings.chroma_persist_dir}/"
+    )
+    typer.echo(
+        f"allowlist 변경: 추가 {len(report.added_uses)}개, 삭제 {len(report.removed_uses)}개"
+    )
+    for uses in report.added_uses:
+        typer.echo(f"  + {uses}")
+    for uses in report.removed_uses:
+        typer.echo(f"  - {uses}")
+    if report.added_uses or report.removed_uses:
+        typer.echo("가이드 md와 data/actions_allowlist.yaml을 함께 커밋하세요.")
 
 
 @app.command()
@@ -53,6 +75,12 @@ def convert(
     settings = load_settings()
     setup_logging(settings)
     log_event("cli.convert", input=jenkinsfile.name, output=str(output) if output else None)
+    try:
+        ensure_index_current(settings.chroma_persist_dir)
+    except IndexOutdated as exc:
+        log_event("index.outdated", error=str(exc))
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
     try:
         settings.require("bedrock", "actionlint")
     except ConfigError as exc:

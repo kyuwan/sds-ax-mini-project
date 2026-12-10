@@ -187,10 +187,15 @@ def write_allowlist(
 ) -> dict[str, Any]:
     """allowlist를 만들어 파일로 쓴다. 검사에 실패하면 파일을 건드리지 않는다."""
     data = build_allowlist(guide_dir, root)
+    dump_allowlist(data, path)
+    return data
+
+
+def dump_allowlist(data: dict[str, Any], path: Path = ALLOWLIST_PATH) -> None:
+    """build_allowlist가 만든 내용을 파일로 쓴다."""
     body = yaml.safe_dump(data, allow_unicode=True, sort_keys=False, width=1000)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(_HEADER + body, encoding="utf-8", newline="\n")
-    return data
 
 
 def load_allowlist(path: Path = ALLOWLIST_PATH) -> dict[str, Any]:

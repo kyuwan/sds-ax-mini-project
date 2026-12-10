@@ -17,3 +17,20 @@ def isolated_logs(tmp_path, monkeypatch):
     for handler in list(logger.handlers):
         logger.removeHandler(handler)
         handler.close()
+
+
+@pytest.fixture
+def workspace(tmp_path, monkeypatch):
+    """가이드와 allowlist 사본이 있는 임시 작업 폴더로 옮긴다.
+
+    색인 테스트가 저장소의 data/ 파일을 고치지 않게 한다.
+    """
+    import shutil
+    from pathlib import Path
+
+    root = Path(__file__).parent.parent
+    shutil.copytree(root / "data" / "guide", tmp_path / "data" / "guide")
+    shutil.copy(root / "data" / "actions_allowlist.yaml", tmp_path / "data")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("CHROMA_PERSIST_DIR", str(tmp_path / "chroma"))
+    return tmp_path

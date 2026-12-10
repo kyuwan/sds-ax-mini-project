@@ -25,16 +25,47 @@ def test_help_lists_commands():
     assert "convert" in result.output
 
 
-def test_index_builds_and_reports(monkeypatch, tmp_path):
+@pytest.fixture
+def fake_embeddings(monkeypatch):
     from langchain_core.embeddings import DeterministicFakeEmbedding
 
     import j2a.cli as cli
 
     monkeypatch.setattr(cli, "get_embeddings", lambda s: DeterministicFakeEmbedding(size=8))
-    monkeypatch.setenv("CHROMA_PERSIST_DIR", str(tmp_path / "chroma"))
+
+
+def test_index_builds_and_reports(workspace, fake_embeddings):
     result = runner.invoke(app, ["index"])
     assert result.exit_code == 0, result.output
     assert "chunk 16개" in result.output
+    assert "Action 18개" in result.output
+    assert "추가 0개, 삭제 0개" in result.output
+    assert (workspace / "chroma" / "manifest.json").is_file()
+
+
+def test_index_lists_allowlist_changes(workspace, fake_embeddings):
+    guide = workspace / "data" / "guide" / "jenkins-to-actions.md"
+    text = guide.read_text(encoding="utf-8")
+    guide.write_text(
+        text.replace("| `actions/setup-go@v5` |", "| `actions/setup-go@v6` |", 1), encoding="utf-8"
+    )
+    result = runner.invoke(app, ["index"])
+    assert result.exit_code == 0, result.output
+    assert "+ actions/setup-go@v6" in result.output
+    assert "- actions/setup-go@v5" in result.output
+    assert "함께 커밋하세요" in result.output
+
+
+def test_index_fails_on_broken_table(workspace, fake_embeddings):
+    guide = workspace / "data" / "guide" / "jenkins-to-actions.md"
+    text = guide.read_text(encoding="utf-8")
+    guide.write_text(
+        text.replace("| `actions/setup-go@v5` |", "| `actions/setup-go` |", 1), encoding="utf-8"
+    )
+    result = runner.invoke(app, ["index"])
+    assert result.exit_code == 1
+    assert "Action 표 오류" in result.output
+    assert "data/guide/jenkins-to-actions.md:" in result.output
 
 
 def test_index_fails_without_bedrock_keys(monkeypatch):
@@ -74,8 +105,22 @@ def search_internal_guide(query: str) -> str:
     return "가짜"
 
 
+@pytest.fixture(autouse=True)
+def index_is_current(monkeypatch, request):
+    """convert 테스트는 색인이 최신이라고 가정한다.
+
+    해시 검사 자체는 `real_index_check` 마커를 붙인 테스트에서 시험한다.
+    """
+    if "real_index_check" in request.keywords:
+        return
+    import j2a.cli as cli
+
+    monkeypatch.setattr(cli, "ensure_index_current", lambda persist_dir: None)
+
+
 class OkSettings:
     log_level = "INFO"
+    chroma_persist_dir = "chroma"
 
     def require(self, *groups):
         return None
@@ -143,6 +188,7 @@ def test_convert_fails_without_settings(monkeypatch):
 
     class Missing:
         log_level = "INFO"
+        chroma_persist_dir = "chroma"
 
         def require(self, *groups):
             raise ConfigError("필수 설정이 없습니다: ACTIONLINT_PATH")
@@ -179,3 +225,51 @@ def test_build_convert_report():
     assert "actionlint 통과 (시도 3회)" in report
     assert "- 없음" in report
     assert "등록할 secret" not in report
+
+
+# --- 해시 검사 (SERVICE.md 5.3절) -------------------------------------------
+
+
+@pytest.mark.real_index_check
+def test_convert_stops_when_guide_changed(workspace, fake_embeddings, monkeypatch):
+    import j2a.cli as cli
+
+    assert runner.invoke(app, ["index"]).exit_code == 0
+    guide = workspace / "data" / "guide" / "jenkins-to-actions.md"
+    guide.write_text(guide.read_text(encoding="utf-8") + "\n새 규칙\n", encoding="utf-8")
+
+    def no_graph():
+        raise AssertionError("해시가 다르면 그래프(LLM)를 만들지 않아야 한다")
+
+    monkeypatch.setattr(cli, "build_graph", no_graph)
+    result = runner.invoke(app, ["convert", FIXTURE])
+
+    assert result.exit_code == 1
+    assert "가이드가 변경되었습니다. `j2a index`를 실행하세요." in result.output
+
+
+@pytest.mark.real_index_check
+def test_convert_stops_without_index(workspace):
+    result = runner.invoke(app, ["convert", FIXTURE])
+    assert result.exit_code == 1
+    assert "가이드 색인이 없습니다" in result.output
+
+
+@pytest.mark.real_index_check
+def test_convert_passes_check_after_index(workspace, fake_embeddings, monkeypatch):
+    import j2a.cli as cli
+
+    assert runner.invoke(app, ["index"]).exit_code == 0
+
+    class Reached(Exception):
+        pass
+
+    def reached():
+        raise Reached
+
+    monkeypatch.setattr(cli, "build_graph", reached)
+    settings = OkSettings()
+    settings.chroma_persist_dir = str(workspace / "chroma")
+    monkeypatch.setattr(cli, "load_settings", lambda: settings)
+    result = runner.invoke(app, ["convert", FIXTURE])
+    assert isinstance(result.exception, Reached)  # 해시 검사를 통과해 그래프까지 감
