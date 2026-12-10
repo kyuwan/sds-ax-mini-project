@@ -5,7 +5,7 @@ Jenkinsfile을 GitHub Actions 워크플로로 변환하고, 사람의 승인을 
 - 서비스 명세: [SERVICE.md](SERVICE.md)
 - 개발 규칙과 코드 구조: [CLAUDE.md](CLAUDE.md)
 
-> 현재 상태: 명세와 데이터만 있고, 코드는 아직 구현 전입니다.
+> 현재 상태: 2단계(Guard·질의응답·UI)까지 구현했습니다. `j2a pr`·`j2a resume`·`j2a eval`과 UI PR 생성·승인 대기 탭은 구현 전입니다.
 
 ## 준비
 
@@ -21,14 +21,18 @@ Jenkinsfile을 GitHub Actions 워크플로로 변환하고, 사람의 승인을 
 - [x] `eval/rag_samples.json` 작성 (20문항)
 - [ ] 공개 저장소를 fork한 conversion 케이스 추가 (`run_check` 포함)
 
-## 사용 (구현 예정)
+## 사용
 
 ```bash
 j2a index                                        # 가이드 색인 + allowlist 생성
 j2a convert Jenkinsfile [--lib ./shared-lib] -o ci.yml  # 변환 → ci.yml + ci.report.md (SL 소스는 선택)
-j2a pr Jenkinsfile --repo owner/repo [--base main] [--name ci]  # 변환 → 승인 → PR
-j2a resume <request_id>                          # 승인 대기 요청 이어서 진행
+j2a pr Jenkinsfile --repo owner/repo [--base main] [--name ci]  # 변환 → 승인 → PR (3단계, 구현 전)
+j2a resume <request_id>                          # 승인 대기 요청 이어서 진행 (3단계, 구현 전)
 j2a ask "withCredentials는 Actions에서 어떻게 써?"
-j2a eval                                         # 평가
-streamlit run ui/app.py                          # 웹 UI
+j2a eval                                         # 평가 (4단계, 구현 전)
+uv run streamlit run ui/app.py                   # 웹 UI → http://localhost:8501
 ```
+
+- 명령은 `uv run j2a …`처럼 `uv run`으로 실행합니다.
+- 웹 UI는 변환·질문하기·변환 기록 탭이 있고, CLI와 같은 함수를 부릅니다. 가이드가 바뀌어 색인이 맞지 않으면 탭을 막고 [다시 색인] 버튼을 띄웁니다.
+- UI 설정(`.streamlit/config.toml`)은 localhost에서만 열고 사용 통계를 보내지 않습니다.

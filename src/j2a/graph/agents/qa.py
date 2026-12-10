@@ -169,11 +169,31 @@ def check_sources(
     return QAResult(answer=output.answer, sources=kept, dropped=dropped)
 
 
+def group_sources(sources: list[CheckedSource]) -> list[str]:
+    """출처를 화면용 줄로 묶는다. 같은 파일·같은 섹션의 가이드 줄은 한 줄로 합친다.
+
+    예: `data/guide/jenkins-to-actions.md:226, 239 (11. 자격 증명)`. 처음 나온 순서를 지킨다.
+    CLI(`j2a ask`)와 UI 질문하기 탭이 같이 쓴다. 마스킹은 부르는 쪽에서 한다.
+    """
+    groups: dict[tuple, list[str]] = {}
+    for s in sources:
+        m = _GUIDE_REF.match(s.ref) if s.kind == "guide" else None
+        if m:
+            groups.setdefault(("guide", m["file"], s.title), []).append(m["line"])
+        else:
+            groups.setdefault(("docs", s.ref, s.title), [])
+    lines = []
+    for (kind, ref, title), numbers in groups.items():
+        text = f"{ref}:{', '.join(numbers)}" if kind == "guide" else ref
+        lines.append(f"{text} ({title})" if title else text)
+    return lines
+
+
 def format_answer(result: QAResult) -> str:
-    """답변 본문과 출처 목록. 마스킹을 거친다."""
+    """답변 본문과 출처 목록. 같은 섹션의 가이드 줄은 한 줄로 묶는다. 마스킹을 거친다."""
     if not result.sources:
         return mask(f"{result.answer.strip()}\n\n{NO_SOURCES}")
-    lines = [f"- {s.ref} ({s.title})" if s.title else f"- {s.ref}" for s in result.sources]
+    lines = [f"- {line}" for line in group_sources(result.sources)]
     return mask(f"{result.answer.strip()}\n\n출처:\n" + "\n".join(lines))
 
 

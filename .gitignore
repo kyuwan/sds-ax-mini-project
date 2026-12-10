@@ -17,6 +17,7 @@ dist/
 # 런타임 산출물
 chroma/
 logs/
+history/
 checkpoints/
 *.sqlite
 eval/results/
