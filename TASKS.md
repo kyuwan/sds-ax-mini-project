@@ -9,7 +9,7 @@ SERVICE.md 13절을 작업 단위로 나눈 목록입니다. 한 번에 하나�
 목표: `j2a convert`가 마스킹 → Converter(가이드 검색) → Validator(actionlint) → yml 출력까지 한 번 돈다.
 인용 검사, 해시 검사, 로깅, allowlist는 M2에서 붙인다.
 
-- [ ] **T01 프로젝트 골격**: `pyproject.toml`(CLAUDE.md 패키지 목록), `src/j2a/` 패키지, Typer `j2a` 진입점(빈 명령), ruff·pytest 설정, `tests/fixtures/Jenkinsfile.min`(단순 Declarative)
+- [x] **T01 프로젝트 골격**: `pyproject.toml`(CLAUDE.md 패키지 목록), `src/j2a/` 패키지, Typer `j2a` 진입점(빈 명령), ruff·pytest 설정, `tests/fixtures/Jenkinsfile.min`(단순 Declarative)
   - 확인: `uv run j2a --help`에 명령 목록이 나오고 `uv run ruff check`와 `uv run pytest`가 통과
 - [ ] **T02 config.py**: `.env` 로드, 필수 키 검증(없으면 키 이름을 담아 즉시 실패)
   - 확인: 필수 키를 뺀 환경에서 실패, 다 있으면 통과하는 pytest

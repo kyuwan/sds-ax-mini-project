@@ -1,0 +1,45 @@
+[project]
+name = "j2a"
+version = "0.1.0"
+description = "Jenkins → GitHub Actions 전환 Agent"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "langgraph",
+    "langchain",
+    "langchain-aws",
+    "langchain-chroma",
+    "chromadb",
+    "langchain-mcp-adapters",
+    "langgraph-checkpoint-sqlite",
+    "tavily-python",
+    "httpx",
+    "typer",
+    "streamlit",
+    "python-dotenv",
+    "pyyaml",
+]
+
+[project.scripts]
+j2a = "j2a.cli:app"
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "ruff",
+]
+
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+extend-exclude = ["*.md"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
