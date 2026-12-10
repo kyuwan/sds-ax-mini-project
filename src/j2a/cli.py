@@ -23,7 +23,12 @@ from j2a.graph.builder import (
 )
 from j2a.graph.checkpoint import open_checkpointer
 from j2a.graph.nodes.guard import GuardError, normalize_repo
-from j2a.graph.nodes.human_review import DEFAULT_BASE
+from j2a.graph.nodes.human_review import (
+    DEFAULT_BASE,
+    approve_decision,
+    edit_decision,
+    reject_decision,
+)
 from j2a.graph.nodes.report import build_report
 from j2a.history import save_conversion
 from j2a.llm import get_embeddings
@@ -259,36 +264,33 @@ def ask_decision(view: dict, reviewer: str) -> dict | None:
     if choice == "r":
         if not typer.confirm("PR을 만들지 않고 끝낼까요?", default=False):
             return None
-        return {"decision": "reject", "reviewer": reviewer}
+        return reject_decision(reviewer)
     if choice == "a":
-        decision = {"decision": "approve", "reviewer": reviewer, "yaml_sha256": view["yaml_sha256"]}
+        confirmed = False
         if view["overwrite"]:
             if not typer.confirm(f"{view['path']}의 기존 파일을 덮어씁니다. 계속할까요?"):
                 return None
-            decision["confirm_overwrite"] = True
-        return decision
+            confirmed = True
+        return approve_decision(view, reviewer, confirm_overwrite=confirmed)
 
     what = ""
     while what not in ("1", "2", "3", "4"):
         what = typer.prompt("고칠 것: [1]yml(에디터) [2]PR 제목 [3]PR 본문(에디터) [4]이름").strip()
-    edit: dict = {"decision": "edit", "reviewer": reviewer}
     if what == "1":
         text = edit_text(view["yaml"], ".yml")
         if text is None:
             typer.echo("yml을 바꾸지 않았습니다.")
             return None
-        edit["yaml"] = text
-    elif what == "2":
-        edit["title"] = typer.prompt("PR 제목", default=view["title"])
-    elif what == "3":
+        return edit_decision(reviewer, yaml=text)
+    if what == "2":
+        return edit_decision(reviewer, title=typer.prompt("PR 제목", default=view["title"]))
+    if what == "3":
         text = edit_text(view["body"], ".md")
         if text is None:
             typer.echo("본문을 바꾸지 않았습니다.")
             return None
-        edit["body"] = text
-    else:
-        edit["name"] = typer.prompt("워크플로 이름 (영문 소문자·숫자·-)")
-    return edit
+        return edit_decision(reviewer, body=text)
+    return edit_decision(reviewer, name=typer.prompt("워크플로 이름 (영문 소문자·숫자·-)"))
 
 
 def review_loop(graph, state: dict, reviewer: str) -> dict:
