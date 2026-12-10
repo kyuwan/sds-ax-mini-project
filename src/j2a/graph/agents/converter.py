@@ -8,9 +8,11 @@
 from langchain.agents import create_agent
 from langchain.agents.structured_output import ProviderStrategy
 from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import HumanMessage
 from langchain_core.tools import BaseTool
 
-from j2a.graph.state import ConvertResult
+from j2a.graph.nodes.validator import build_feedback_message
+from j2a.graph.state import ConvertResult, J2AState
 from j2a.llm import get_chat_model
 from j2a.masking import mask
 from j2a.prompts import load_prompt
@@ -56,3 +58,29 @@ def run_converter(jenkinsfile: str, agent=None) -> ConvertResult:
     if not isinstance(result, ConvertResult):
         raise ConverterError("Converter가 ConvertResult를 돌려주지 않았습니다.")
     return result
+
+
+def make_converter_node(agent):
+    """그래프용 Converter 노드를 만든다.
+
+    처음에는 Jenkinsfile 요청으로 시작하고, 재시도 때는 이전 대화 이력을 고치지 않고
+    검증 오류를 새 사용자 메시지로 덧붙인다 (thinking 블록 제약, CLAUDE.md).
+    구조화 출력이 없으면 `result`를 None으로 두고 Validator가 실패로 처리한다.
+    """
+
+    def converter_node(state: J2AState) -> dict:
+        history = list(state.get("converter_messages") or [])
+        if history:
+            messages = history + [
+                HumanMessage(build_feedback_message(state.get("validation_errors") or []))
+            ]
+        else:
+            messages = [HumanMessage(build_request(state.get("jenkinsfile") or ""))]
+        out = agent.invoke({"messages": messages})
+        result = out.get("structured_response")
+        return {
+            "result": result if isinstance(result, ConvertResult) else None,
+            "converter_messages": out["messages"],
+        }
+
+    return converter_node

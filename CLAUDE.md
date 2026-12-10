@@ -84,6 +84,7 @@ tests/
       jenkinsfile: str | None
       repo: str | None              # pr일 때 "owner/repo"
       result: ConvertResult | None  # workflow_yaml, citations, todos, unconverted, secrets_to_register
+      converter_messages: list[AnyMessage]  # Converter 대화 이력. 재시도 때 오류 메시지를 덧붙임
       validation_errors: list[str]
       attempts: int                 # 최대 3
       answer: str | None

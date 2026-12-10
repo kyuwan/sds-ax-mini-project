@@ -6,6 +6,7 @@
 
 from typing import Literal, TypedDict
 
+from langchain_core.messages import AnyMessage
 from pydantic import BaseModel, Field
 
 
@@ -54,6 +55,7 @@ class J2AState(TypedDict):
     jenkinsfile: str | None
     repo: str | None  # pr일 때 "owner/repo"
     result: ConvertResult | None
+    converter_messages: list[AnyMessage]  # Converter 대화 이력(마스킹된 내용만). 재시도 때 덧붙임
     validation_errors: list[str]
     attempts: int  # 최대 3
     answer: str | None
