@@ -132,3 +132,20 @@ def test_invalid_reasoning_effort_raises(tmp_path):
     path = write_env(tmp_path, {"BEDROCK_REASONING_EFFORT": "extreme"})
     with pytest.raises(ConfigError, match="BEDROCK_REASONING_EFFORT"):
         load_settings(path, environ={})
+
+
+def test_max_tokens_default(tmp_path):
+    settings = load_settings(write_env(tmp_path, {}), environ={})
+    assert settings.bedrock_max_tokens == 32000
+
+
+def test_max_tokens_from_env(tmp_path):
+    path = write_env(tmp_path, {"BEDROCK_MAX_TOKENS": "16000"})
+    assert load_settings(path, environ={}).bedrock_max_tokens == 16000
+
+
+@pytest.mark.parametrize("bad", ["0", "-1", "많이"])
+def test_invalid_max_tokens_raises(tmp_path, bad):
+    path = write_env(tmp_path, {"BEDROCK_MAX_TOKENS": bad})
+    with pytest.raises(ConfigError, match="BEDROCK_MAX_TOKENS"):
+        load_settings(path, environ={})
