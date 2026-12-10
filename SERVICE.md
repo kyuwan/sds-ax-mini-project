@@ -129,7 +129,8 @@
 **마스킹**
 
 - 대상: 사용자 입력, tool 입출력(검색 쿼리 포함), LLM 응답, 로그, 화면, PR 본문. Jenkinsfile에 비밀값이 하드코딩되어 있을 수 있으므로 LLM에 보내기 **전에** 적용합니다.
-- 탐지: `password=`·`token=`·`secret=` 키-값, AWS 키, GitHub 토큰(`ghp_`, `github_pat_` 등), private key 블록, URL 인증 정보(`https://user:pass@`), `.env`의 실제 값
+- 탐지: `password=`·`token=`·`secret=` 키-값, AWS 키, GitHub 토큰(`ghp_`, `github_pat_` 등), private key 블록, URL 인증 정보(`https://user:pass@`), `.env`의 실제 값, 질문에 말로 쓴 비밀값(`비밀번호는 …`, `my token is …`)
+  - 말로 쓴 비밀값은 키워드(비밀번호·패스워드·토큰·시크릿·password·token·secret) 뒤 단어가 6자 이상 ASCII이고 숫자나 기호를 포함할 때만 가립니다. 일반 문장 오탐을 막기 위해서입니다.
 - 비밀값은 `***`로 바꿉니다. `credentialsId`는 비밀값이 아니고 `secrets.*` 매핑에 필요하므로 그대로 둡니다.
 
 **로깅**: 마스킹을 거친 뒤 JSON 한 줄씩 기록합니다.
