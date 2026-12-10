@@ -199,6 +199,7 @@ def ask_env(ui_env, monkeypatch):
     """가짜 Guard와 가짜 QA 노드로 만든 그래프를 넣는다. QA 노드가 받은 입력을 돌려준다."""
     from fakes import FakeGuardModel
 
+    from j2a.graph.agents.qa import format_answer
     from j2a.graph.state import CheckedSource, QAResult
 
     seen: list[str] = []
@@ -214,7 +215,7 @@ def ask_env(ui_env, monkeypatch):
                 ],
                 dropped=[],
             )
-            return {"qa_result": result, "answer": "무시"}
+            return {"qa_result": result, "answer": format_answer(result)}  # 실제 노드와 같음
 
         graph = builder_mod.build_graph(
             converter_agent=object(), guard_model=FakeGuardModel(decision), qa_node=qa_node
@@ -342,3 +343,65 @@ def test_running_index_blocks_tabs(indexed):
         at = start()
     assert "색인하는 중" in at.info[0].value
     assert not at.tabs
+
+
+# --- UI와 CLI 결과 동일 (T30, SERVICE.md 13절 2단계) ---------------------------
+
+
+@pytest.fixture
+def same_graph_for_cli_and_ui(ui_env, monkeypatch):
+    """CLI와 UI가 같은 가짜 변환 그래프를 받게 한다. 부를 때마다 새 가짜 모델을 만든다."""
+    import j2a.cli as cli
+
+    real_build_graph = builder_mod.build_graph
+    monkeypatch.setattr(validator_mod, "validate_workflow", lambda y: [])
+    monkeypatch.setattr(validator_mod, "check_citations", lambda *a, **k: [])
+
+    def fresh_graph():
+        agent = build_converter(
+            model=fake_agent_model([result_msg()]), tools=[search_internal_guide]
+        )
+        return real_build_graph(converter_agent=agent)
+
+    monkeypatch.setattr(builder_mod, "build_graph", fresh_graph)
+    monkeypatch.setattr(cli, "build_graph", fresh_graph)
+    monkeypatch.setattr(cli, "load_settings", lambda: OkSettings())
+    monkeypatch.setattr(cli, "ensure_index_current", lambda persist_dir: None)
+
+
+def test_ui_and_cli_give_same_conversion(same_graph_for_cli_and_ui, tmp_path):
+    from typer.testing import CliRunner
+
+    from j2a.cli import app
+
+    jenkinsfile = tmp_path / "Jenkinsfile"
+    jenkinsfile.write_text(JENKINSFILE_MIN, encoding="utf-8")
+    out = tmp_path / "ci.yml"
+    result = CliRunner().invoke(app, ["convert", str(jenkinsfile), "-o", str(out)])
+    assert result.exit_code == 0, result.output
+
+    at = convert(start(), JENKINSFILE_MIN)
+    ui = at.session_state["convert"]
+
+    assert ui["yaml"] == out.read_text(encoding="utf-8")
+    assert ui["report"] + "\n" == (tmp_path / "ci.report.md").read_text(encoding="utf-8")
+
+
+def test_ui_and_cli_give_same_answer(ask_env, monkeypatch):
+    from typer.testing import CliRunner
+
+    import j2a.cli as cli
+    from j2a.cli import app
+
+    ask_env(guard_decision())
+    monkeypatch.setattr(cli, "build_graph", builder_mod.build_graph)
+    monkeypatch.setattr(cli, "load_settings", lambda: OkSettings())
+    monkeypatch.setattr(cli, "ensure_index_current", lambda persist_dir: None)
+
+    question = "withCredentials는 Actions에서 어떻게 써?"
+    cli_out = CliRunner().invoke(app, ["ask", question]).output
+    at = ask(start(), question)
+    message = at.session_state["chat"][-1]
+
+    assert cli_out.startswith(message["content"])
+    assert cli_out.rstrip().endswith("\n".join(f"- {s}" for s in message["sources"]))

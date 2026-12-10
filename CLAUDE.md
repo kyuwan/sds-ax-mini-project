@@ -3,7 +3,7 @@
 Jenkins → GitHub Actions 전환 Agent 프로젝트입니다. 서비스 명세는 [SERVICE.md](SERVICE.md)에 있습니다.
 명세와 코드가 다르면 명세를 따르고, 명세를 바꿀 때는 먼저 사용자에게 확인합니다.
 
-**현재 단계**: SERVICE.md 13절 1단계 완료, 2단계(Guard·질의응답·UI) 시작 전. 지금 단계보다 뒤의 기능은 먼저 만들지 않습니다. 단계를 마치면 이 줄을 갱신합니다.
+**현재 단계**: SERVICE.md 13절 2단계 완료, 3단계(GitHub MCP·HITL·PR) 시작 전. 지금 단계보다 뒤의 기능은 먼저 만들지 않습니다. 단계를 마치면 이 줄을 갱신합니다.
 
 ## 작업 방식
 
@@ -57,8 +57,9 @@ src/j2a/
   logging_setup.py   # JSON 구조화 로그 (logs/), 마스킹 필터 적용
   middleware.py      # MaskingMiddleware, LoggingMiddleware (masking.py를 공유)
   citation.py        # 출처 인용 검사기
-  shared_lib.py      # --lib 디렉터리에서 vars/·src/ .groovy 읽기
-  rag/               # chunker.py(H2 분할), index.py(색인·해시 검사), allowlist.py(Action 표 → yaml)
+  shared_lib.py      # --lib 디렉터리(UI는 zip)에서 vars/·src/ .groovy 읽기
+  yaml_lines.py      # yml 경로 → 줄 번호 (UI 줄별 출처 표시)
+  rag/               # chunker.py(H2 분할), index.py(색인), manifest.py(해시 검사), lock.py(색인 잠금), allowlist.py(Action 표 → yaml)
   tools/             # guide_search, allowlist_lookup, docs_search, actionlint, github_mcp
   graph/
     state.py         # J2AState, ConvertResult, ReviewDecision
@@ -67,7 +68,7 @@ src/j2a/
     agents/          # converter, qa (create_agent)
   prompts/           # guard.md, converter.md, qa.md
   cli.py             # Typer
-ui/app.py            # Streamlit
+ui/app.py            # Streamlit (설정은 .streamlit/config.toml: localhost 전용)
 data/guide/          # 사내 전환 가이드 md (원본)
 eval/                # eval_set.json, rag_samples.json, results/
 tests/

@@ -1,0 +1,10 @@
+# 웹 UI 설정 (SERVICE.md 3.5절). 저장소 루트에서 `uv run streamlit run ui/app.py`로 실행할 때 읽는다.
+
+[server]
+# 데모는 localhost에서만 연다 (SERVICE.md 3.5절·10절)
+address = "localhost"
+port = 8501
+
+[browser]
+# 사용 통계를 외부로 보내지 않는다
+gatherUsageStats = false
