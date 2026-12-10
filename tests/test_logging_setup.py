@@ -24,6 +24,7 @@ FAKE_TOKEN = "ghp_" + "a1B2c3D4" * 5
 class Settings:
     def __init__(self, log_level: str = "INFO"):
         self.log_level = log_level
+        self.chroma_persist_dir = "chroma"
 
     def require(self, *groups):
         return None
@@ -119,6 +120,7 @@ def test_convert_secret_fixture_leaves_no_secret_in_logs(isolated_logs, monkeypa
     queue = [[f"6:5: password = 'Fake-Pass-1234!' {FIXTURE_SECRETS[1]}"], []]
     monkeypatch.setattr(validator_mod, "validate_workflow", lambda y: queue.pop(0))
     monkeypatch.setattr(cli, "load_settings", lambda: Settings())
+    monkeypatch.setattr(cli, "ensure_index_current", lambda persist_dir: None)
     monkeypatch.setattr(cli, "build_graph", lambda: build_graph(converter_agent=agent))
 
     result = CliRunner().invoke(app, ["convert", str(FIXTURE)])

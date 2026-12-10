@@ -5,7 +5,9 @@ from pathlib import Path
 import pytest
 from langchain_core.embeddings import DeterministicFakeEmbedding
 
-from j2a.rag.index import build_index, load_chunks, open_index
+from j2a.rag.allowlist import ALLOWLIST_PATH, AllowlistError, guide_hashes, load_allowlist
+from j2a.rag.index import build_index, load_chunks, open_index, run_index
+from j2a.rag.manifest import IndexOutdated, ensure_index_current, read_manifest
 
 ROOT = Path(__file__).parent.parent
 
@@ -46,3 +48,87 @@ def test_rebuild_removes_deleted_sections(chunks, embeddings, tmp_path):
     persist = str(tmp_path / "chroma")
     build_index(chunks, embeddings, persist)
     assert build_index(chunks[:3], embeddings, persist) == 3
+
+
+# --- run_index (색인 + allowlist + 매니페스트) ---------------------------------
+
+
+BROKEN_ROW = "| `inner-actions/broken@v1` | 열이 모자람 |\n"
+GUIDE_MD = Path("data/guide/jenkins-to-actions.md")
+
+
+def _break_table():
+    text = GUIDE_MD.read_text(encoding="utf-8")
+    anchor = "| `inner-actions/ssh-agent@v1`"
+    GUIDE_MD.write_text(text.replace(anchor, BROKEN_ROW + anchor, 1), encoding="utf-8")
+
+
+class FailingEmbeddings(DeterministicFakeEmbedding):
+    def embed_documents(self, texts):
+        raise RuntimeError("임베딩 실패")
+
+
+class CountingEmbeddings(DeterministicFakeEmbedding):
+    calls: int = 0
+
+    def embed_documents(self, texts):
+        self.calls += 1
+        return super().embed_documents(texts)
+
+
+def test_run_index_writes_all_three(workspace, embeddings):
+    persist = workspace / "chroma"
+    report = run_index(embeddings, str(persist))
+
+    assert (report.files, report.chunks, report.actions) == (1, 16, 18)
+    assert report.added_uses == [] and report.removed_uses == []
+    assert open_index(embeddings, str(persist))._collection.count() == 16
+    manifest = read_manifest(persist)
+    assert manifest["guide_sha256"] == guide_hashes()
+    assert load_allowlist()["guide_sha256"] == manifest["guide_sha256"]
+    ensure_index_current(persist)
+
+
+def test_run_index_reports_allowlist_changes(workspace, embeddings):
+    text = GUIDE_MD.read_text(encoding="utf-8")
+    text = text.replace("| `actions/setup-go@v5` |", "| `actions/setup-go@v6` |", 1)
+    GUIDE_MD.write_text(text, encoding="utf-8")
+
+    report = run_index(embeddings, str(workspace / "chroma"))
+
+    assert report.added_uses == ["actions/setup-go@v6"]
+    assert report.removed_uses == ["actions/setup-go@v5"]
+
+
+def test_run_index_without_previous_allowlist(workspace, embeddings):
+    ALLOWLIST_PATH.unlink()
+    report = run_index(embeddings, str(workspace / "chroma"))
+    assert len(report.added_uses) == 18
+
+
+def test_broken_table_keeps_allowlist_and_skips_embedding(workspace):
+    persist = workspace / "chroma"
+    embeddings = CountingEmbeddings(size=8)
+    run_index(embeddings, str(persist))
+    before = ALLOWLIST_PATH.read_bytes()
+    calls = embeddings.calls
+    _break_table()
+
+    with pytest.raises(AllowlistError, match="열 개수"):
+        run_index(embeddings, str(persist))
+
+    assert ALLOWLIST_PATH.read_bytes() == before
+    assert read_manifest(persist) is None
+    assert embeddings.calls == calls  # 임베딩 전에 실패
+
+
+def test_embedding_failure_removes_manifest(workspace, embeddings):
+    persist = workspace / "chroma"
+    run_index(embeddings, str(persist))
+
+    with pytest.raises(RuntimeError, match="임베딩 실패"):
+        run_index(FailingEmbeddings(size=1024), str(persist))
+
+    assert read_manifest(persist) is None
+    with pytest.raises(IndexOutdated, match="색인이 없습니다"):
+        ensure_index_current(persist)

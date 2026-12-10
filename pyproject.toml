@@ -43,3 +43,4 @@ select = ["E", "F", "I", "UP", "B"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["real_index_check: convert 테스트에서 실제 가이드 해시 검사를 켠다"]
