@@ -1,0 +1,84 @@
+[
+  {
+    "id": "01-maven-artifact",
+    "features": [
+      "build_cache",
+      "artifact"
+    ],
+    "request": "Maven, stage 3개",
+    "file": "01-maven-artifact.Jenkinsfile"
+  },
+  {
+    "id": "02-credentials-docker",
+    "features": [
+      "credentials",
+      "docker"
+    ],
+    "request": "Docker 이미지를 빌드해 사내 레지스트리에 push",
+    "file": "02-credentials-docker.Jenkinsfile"
+  },
+  {
+    "id": "03-node-parallel-post",
+    "features": [
+      "build_cache",
+      "parallel_matrix",
+      "post"
+    ],
+    "request": "Node 프로젝트, lint와 test를 parallel로",
+    "file": "03-node-parallel-post.Jenkinsfile"
+  },
+  {
+    "id": "04-gradle-when-timeout",
+    "features": [
+      "build_cache",
+      "when_branch",
+      "timeout_retry"
+    ],
+    "request": "Gradle, main과 release/* 브랜치 조건",
+    "file": "04-gradle-when-timeout.Jenkinsfile"
+  },
+  {
+    "id": "05-unmapped-approval",
+    "features": [
+      "credentials",
+      "unmapped"
+    ],
+    "request": "배포 전에 input으로 승인받기",
+    "file": "05-unmapped-approval.Jenkinsfile"
+  },
+  {
+    "id": "06-shared-lib-post",
+    "features": [
+      "shared_lib",
+      "post"
+    ],
+    "request": "Shared Library의 deployApp()로 배포",
+    "file": "06-shared-lib-post.Jenkinsfile"
+  },
+  {
+    "id": "07-matrix-artifact-when",
+    "features": [
+      "parallel_matrix",
+      "when_branch",
+      "artifact",
+      "post"
+    ],
+    "request": "JDK 17·21 matrix 테스트",
+    "file": "07-matrix-artifact-when.Jenkinsfile"
+  },
+  {
+    "id": "08-large-mixed",
+    "features": [
+      "build_cache",
+      "credentials",
+      "parallel_matrix",
+      "when_branch",
+      "post",
+      "artifact",
+      "docker",
+      "timeout_retry"
+    ],
+    "request": "stage 6개 정도의 큰 파이프라인",
+    "file": "08-large-mixed.Jenkinsfile"
+  }
+]
