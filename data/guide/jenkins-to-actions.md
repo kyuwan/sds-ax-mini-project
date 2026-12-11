@@ -178,12 +178,13 @@ Declarative Pipeline 문법을 Actions로 바꾸는 규칙입니다.
 | `triggers { cron('H 2 * * *') }` | `on.schedule: - cron: '0 2 * * *'` | `H`는 0으로 바꿉니다. 시간대는 UTC입니다(KST −9시간). |
 | `triggers { pollSCM(...) }` | `on.push` (대상 브랜치 지정) | |
 | `triggers { upstream(...) }` | `on.workflow_run` | 상위 워크플로 이름을 사용자에게 확인합니다. TODO로 남깁니다. |
-| `options { timeout(time: 30, unit: 'MINUTES') }` | job에 `timeout-minutes: 30` | |
+| `options { timeout(time: 30, unit: 'MINUTES') }` | job에 `timeout-minutes: 30` | 단위가 `HOURS`면 분으로 바꿔 적습니다(1시간 = 60). stage 안의 `timeout(...) { }`은 그 step에 `timeout-minutes`를 붙입니다. |
 | `options { timestamps() }`, `ansiColor` | 삭제 | Actions가 기본으로 제공합니다. |
 | `options { buildDiscarder(...) }` | 삭제 | 보관 기간은 저장소 설정으로 관리합니다. |
 | `options { retry(n) }` | TODO | Actions에는 job 재시도 문법이 없습니다. |
 | `options { disableConcurrentBuilds() }` | `concurrency: { group: ${{ github.workflow }}-${{ github.ref }}, cancel-in-progress: false }` | |
 | `when { branch '<브랜치>' }` | `if: github.ref == 'refs/heads/<브랜치>'` | `<브랜치>`에는 원본의 브랜치 이름을 그대로 넣습니다. |
+| `when { anyOf { branch 'a'; branch 'b' } }`, `when { allOf { ... } }` | 조건마다 위 규칙대로 바꿔 `anyOf`는 `\|\|`, `allOf`는 `&&`로 잇습니다. | 조건마다 그 원본 줄을 인용합니다. 바꿀 수 없는 조건이 하나라도 있으면 `if` 전체를 TODO로 남깁니다. |
 | `when { environment name: '<이름>', value: '<값>' }` | step에 `if: env.<이름> == '<값>'` | job 수준 `if`에서는 `env`를 쓸 수 없으므로 step마다 붙입니다. |
 | `when { expression { ... } }` | `if:` 식으로 바꿉니다. Groovy 식을 그대로 옮길 수 없으면 TODO로 남깁니다. | |
 | `parallel { stage('A') {} stage('B') {} }` | job A와 job B를 따로 만듭니다(`needs` 없음). | 같은 명령을 축만 바꿔 돌린다면 `strategy.matrix`를 씁니다. |

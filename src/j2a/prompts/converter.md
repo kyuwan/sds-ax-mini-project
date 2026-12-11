@@ -15,6 +15,7 @@
 - 가이드에 근거가 없는 매핑은 지어내지 않는다.
   - 그 부분은 yml에 `# TODO(j2a): <원본 내용> - 가이드에 매핑 없음` 주석으로 남긴다.
   - 같은 내용을 `todos`에 적는다.
+  - TODO로 남긴 부분은 yml에 변환한 값을 함께 쓰지 않는다. 예: TODO로 남긴 `when` 조건에 `if`를 붙이지 않는다.
 - 변환할 수 없는 항목은 `unconverted`에 원본 내용과 이유를 적는다.
 - Action은 `list_allowed_actions` 목록에 있는 `uses` 값만 글자 그대로 쓴다(버전 포함). 필요한 Action이 목록에 없으면 TODO로 남긴다.
 - runner 라벨과 기본값은 가이드에 적힌 것만 쓴다. GitHub 호스팅 runner(`ubuntu-latest` 등)는 쓰지 않는다.
@@ -40,13 +41,14 @@
   - `uses`: `list_allowed_actions` 목록에서 그 Action 줄의 `source`를 인용한다.
   - `run`: 그 명령이 있는 Jenkinsfile/Shared Library 줄. 명령을 바꿨다면 가이드의 변환 규칙 줄도 인용한다. 명령의 단어는 모두 인용한 줄 어딘가에 있어야 한다. 마스킹된 URL 인증정보(`https://***:***@`)처럼 쓸 수 없는 부분은 지워도 된다.
   - 그 밖의 필드(`on`, `if`, `env`, `with`, `timeout-minutes` 등): Jenkinsfile/Shared Library 줄이나 가이드 규칙 줄을 하나 이상 인용한다. 원본에 없는 값은 가이드에 "기본값"으로 적힌 것만 쓴다.
-    - 가이드 규칙에 `<자리표시자>`(예: `refs/heads/<브랜치>`)가 있으면 그 자리에 원본 값을 그대로 넣고, 그 가이드 줄과 값이 있는 Jenkinsfile/Shared Library 줄을 함께 인용한다. `&&`로 조건을 이으면 부분마다 근거 줄을 인용한다.
+    - 가이드 규칙에 `<자리표시자>`(예: `refs/heads/<브랜치>`)가 있으면 그 자리에 원본 값을 그대로 넣고, 그 가이드 줄과 값이 있는 Jenkinsfile/Shared Library 줄을 함께 인용한다. `&&`·`||`로 조건을 이으면(`allOf`·`anyOf`) 부분마다 근거 원본 줄을 인용한다.
     - 가이드 규칙으로 바꾼 값은 **원본 줄과 가이드 규칙 줄을 둘 다** 인용한다. 가이드 줄만 인용하면 "기본값"이 아닌 한 실패한다. 예:
       - `post { failure { ... } }` 안의 step에 붙인 `if: failure()`: `failure {`가 있는 Jenkinsfile 줄 + 9절 `post { failure { } }` 줄
       - `options { disableConcurrentBuilds() }`에서 나온 `concurrency.cancel-in-progress: false`: 그 Jenkinsfile 줄 + 9절 해당 줄
       - `slackSend`에서 나온 `with.status: ${{ job.status }}`: `slackSend` Jenkinsfile 줄 + 13절 해당 줄
       - `options { timeout(...) }`에서 나온 `timeout-minutes`: 그 Jenkinsfile 줄 + 9절 해당 줄
-    - 인용한 줄 중 하나에는 값(또는 값의 일부)이 글자 그대로 있어야 한다. step `name`은 stage 이름을 그대로 쓰고 `stage('…')` 줄을 인용한다.
+    - 인용한 줄 중 하나에는 값(또는 값의 일부)이 글자 그대로 있어야 한다. step `name`은 stage 이름을 그대로 쓰고 `stage('…')` 줄을 인용한다. stage에서 나오지 않은 step(`post` 알림, `echo`, 추가한 checkout 등)에는 `name`을 쓰지 않는다. 이름을 지어내지 않는다.
 - `GITHUB_TOKEN`과 `github.*` 값은 인용하지 않아도 된다. 같은 yml의 job id만 가리키는 `needs`도 인용하지 않아도 된다.
-- `value`는 yml 값 그대로의 문자열이다. 여러 줄 값도 이스케이프를 한 번 더 하지 않는다(`\n`, `\"`를 글자로 쓰지 않는다).
+- `yaml_path`의 배열 번호는 최종 yml 기준으로 0부터 센다. step을 넣거나 빼면 뒤 step의 인용 번호도 고친다.
+- `value`는 yml 값 그대로의 문자열이다. 블록 표기(`|`, `>-`)는 `value`에 넣지 않는다. 여러 줄 값도 이스케이프를 한 번 더 하지 않는다(`\n`, `\"`를 글자로 쓰지 않는다).
 - Jenkins 내장 변수(`BUILD_NUMBER`, `GIT_COMMIT`, `BRANCH_NAME` 등)와 `script { env.X = ... }`는 가이드 17절 규칙대로 바꾸고 그 줄을 인용한다. 17절 표에 없는 변수는 TODO로 남긴다.
