@@ -6,10 +6,6 @@ Jenkinsfile을 GitHub Actions 워크플로로 변환하고, 사람의 승인을 
 - 개발 규칙과 코드 구조: [CLAUDE.md](CLAUDE.md)
 - 사내 전환 가이드(변환 규칙의 근거): [data/guide/jenkins-to-actions.md](data/guide/jenkins-to-actions.md)
 
-> 현재 상태: 4단계(평가)까지 구현했습니다.
-> - 첫 평가(34건)는 22/34(65%)였습니다(TASKS.md T48).
-> - 평가 세트를 27건으로 줄이고 개선한 뒤, conversion 재평가는 4/5입니다. RAG recall@3은 0.91(20/22)입니다(TASKS.md T41g).
-
 ## 설치
 
 1. **Python 환경**: Python 3.14와 [uv](https://docs.astral.sh/uv/)를 준비합니다.
