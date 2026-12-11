@@ -441,10 +441,14 @@ def test_run_cited_to_guide_line_passes():
 def test_other_field_with_non_default_guide_line_fails():
     line = _line_of("timeout-minutes: 30")  # 9절 매핑 표 (기본값 아님)
     errors = _rules(changes={"jobs.build.timeout-minutes": ("30", _g(line))})
-    assert errors == [
+    assert len(errors) == 1
+    assert errors[0].startswith(
         'jobs.build.timeout-minutes: Jenkinsfile에 없는 값은 가이드에 "기본값"으로 적힌 것만 '
         "쓸 수 있습니다. 값이 나온 Jenkinsfile 줄이나 가이드의 기본값 줄을 인용하세요."
-    ]
+    )
+    # 가이드 줄만 인용한 경우: 가이드 줄은 두고 원본 줄을 함께 인용하라고 안내한다 (T41k)
+    assert "가이드 줄만 인용했습니다" in errors[0]
+    assert "그 요소가 있는 원본 줄을 함께 인용하세요" in errors[0]
 
 
 def test_other_field_with_jenkinsfile_and_guide_rule_line_passes():

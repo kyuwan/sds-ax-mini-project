@@ -618,7 +618,7 @@ def _collect(
             "함께 인용하세요."
         )
         if all(c.file in origin_files for c in group):
-            message += _guide_hint(pieces, sources, origin_files)
+            message += _guide_hint(path, pieces, sources, origin_files)
         errors.append(message)
     return errors, cited
 
@@ -627,31 +627,45 @@ _HINT_LIMIT = 3
 
 
 def _guide_hint(
-    pieces: list[str], sources: dict[str, list[str]], origin_files: frozenset[str]
+    path: str, pieces: list[str], sources: dict[str, list[str]], origin_files: frozenset[str]
 ) -> str:
     """원본 줄만 인용해 실패했을 때, 값이 글자 그대로 있는 가이드 줄을 알려 주는 문구.
 
+    `shell: cmd`처럼 "필드: 값"이 있는 줄을 먼저 찾고, 없으면 값만 있는 줄을 찾는다.
+    `cmd` 같은 짧은 값은 다른 규칙 줄(`sh 'cmd'`)에도 들어 있기 때문이다.
     재시도에서 모델이 같은 원본 줄만 다시 인용하는 일을 줄이려는 안내일 뿐, 판정은 바꾸지 않는다.
     """
+    field = _INDEX.sub("", path.rsplit(".", 1)[-1])
+    found = _guide_lines_with(
+        [f"{field}: {p}" for p in pieces], sources, origin_files
+    ) or _guide_lines_with(pieces, sources, origin_files)
+    if not found:
+        return ""
+    shown = ", ".join(found)
+    return (
+        " 원본 줄만 인용했습니다. 원본을 가이드 규칙으로 바꾼 값이면"
+        " 지금 인용한 원본 줄은 그대로 두고, 그 규칙 줄을 함께 인용하세요."
+        f" 값이 글자 그대로 있는 가이드 줄: {shown}."
+        f" 예: citations의 원본 줄 항목은 지우지 말고, 같은 yaml_path `{path}`에"
+        f" source `{found[0]}` 항목을 하나 더 넣으세요."
+    )
+
+
+def _guide_lines_with(
+    needles: list[str], sources: dict[str, list[str]], origin_files: frozenset[str]
+) -> list[str]:
+    """`needles` 중 하나가 든 가이드 줄의 `파일:줄`을 앞에서부터 최대 `_HINT_LIMIT`개."""
     found: list[str] = []
     for file, lines in sources.items():
         if file in origin_files:
             continue
         for no, line in enumerate(lines, 1):
             normed = _norm(line)
-            if any(p in normed for p in pieces):
+            if any(n in normed for n in needles):
                 found.append(f"{file}:{no}")
                 if len(found) >= _HINT_LIMIT:
-                    break
-        if len(found) >= _HINT_LIMIT:
-            break
-    if not found:
-        return ""
-    shown = ", ".join(found)
-    return (
-        f" 원본 줄만 인용했습니다. 원본을 가이드 규칙으로 바꾼 값이면 그 규칙 줄도 함께 인용하세요."
-        f" 값이 글자 그대로 있는 가이드 줄: {shown}"
-    )
+                    return found
+    return found
 
 
 # --- (2) 필드별 규칙 ----------------------------------------------------------
@@ -702,7 +716,12 @@ def _field_errors(
     if not any(c.line in defaults.get(c.file, set()) for c in guide):
         return [
             f'{path}: Jenkinsfile에 없는 값은 가이드에 "기본값"으로 적힌 것만 쓸 수 있습니다. '
-            "값이 나온 Jenkinsfile 줄이나 가이드의 기본값 줄을 인용하세요."
+            "값이 나온 Jenkinsfile 줄이나 가이드의 기본값 줄을 인용하세요. "
+            "가이드 줄만 인용했습니다. Jenkinsfile(또는 Shared Library)의 요소를 가이드 규칙으로 "
+            "바꾼 값이면(예: `always {` → `if: always()`) "
+            "지금 인용한 가이드 규칙 줄은 그대로 두고, 그 요소가 있는 원본 줄을 함께 인용하세요. "
+            f"예: citations의 가이드 줄 항목은 지우지 말고, 같은 yaml_path `{path}`에 "
+            "source `Jenkinsfile:<그 요소가 있는 줄>` 항목을 하나 더 넣으세요."
         ]
     return []
 

@@ -241,3 +241,24 @@ def test_origin_and_guide_citation_passes_without_hint():
         yml=_IF_YML,
     )
     assert not [e for e in errors if "steps[0].if" in e]
+
+
+_SHELL_YML = """\
+on: push
+jobs:
+  build:
+    runs-on: [self-hosted, linux, x64, standard]
+    steps:
+      - run: make
+        shell: cmd
+"""
+
+
+def test_hint_prefers_field_value_line_over_bare_value():
+    # `cmd`만 찾으면 `sh 'cmd'` 줄이 먼저 나온다. `shell: cmd`가 있는 bat 줄을 알려 줘야 한다
+    errors = _check(("jobs.build.steps[0].shell", "cmd", "Jenkinsfile:5"), yml=_SHELL_YML)
+    msg = next(e for e in errors if "steps[0].shell" in e)
+    hinted = msg.split("가이드 줄:")[-1]
+    assert f"{GUIDE}:{_line_of('| `bat ')}" in hinted
+    sh_line = _line_of("| `steps { sh ")
+    assert f"{GUIDE}:{sh_line}" not in hinted

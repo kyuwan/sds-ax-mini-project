@@ -528,6 +528,10 @@
         {
           "decision": "edit",
           "edit": {
+            "workflow_yaml_replace": [
+              "\njobs:",
+              "\n# 검토자 메모: Windows 빌드 전환\njobs:"
+            ],
             "pr_title": "ci: migrate Windows build to GitHub Actions"
           }
         },
