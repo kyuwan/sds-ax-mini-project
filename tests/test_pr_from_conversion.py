@@ -79,20 +79,20 @@ def test_approve_commits_converted_yml(monkeypatch):
     assert commit["content"] == YML
 
 
-def test_failed_revalidation_retries_with_history(monkeypatch):
+def test_failed_revalidation_ends_without_converting_again(monkeypatch):
+    """다시 검증에 실패하면 다시 변환하지 않고 끝낸다. 사람이 본 yml만 승인 화면에 (3.2절)."""
     setup = Setup(monkeypatch, [convert_reply(YML), convert_reply(OTHER_YML)])
     converted = run_conversion(JENKINSFILE_MIN, graph=setup.convert_graph)
-    history = len(converted["converter_messages"])
+    before = setup.calls()
     setup.lint_errors = [["1:1: 다시 검증에서 난 오류"]]  # PR 시작 때 한 번 실패
 
     out = run_pr_from_conversion(converted, "octo/app", setup.pr_graph, request_id=REQUEST_ID)
 
-    view = review_view(out)
-    assert view is not None and view["yaml"] == OTHER_YML  # 고친 결과로 승인 화면
-    assert out["attempts"] == converted["attempts"] + 1
-    # 이전 대화 이력을 고치지 않고 오류 메시지를 덧붙여 이어 감
-    assert out["converter_messages"][:history] == converted["converter_messages"]
-    assert not set(WRITES) & set(setup.github.names)
+    assert review_view(out) is None
+    assert setup.calls() == before  # Converter를 다시 부르지 않음
+    assert out["validation_errors"] == ["[actionlint] 1:1: 다시 검증에서 난 오류"]
+    assert out["pr_status"] != "waiting"
+    assert setup.github.names == []
 
 
 def test_failed_conversion_never_reaches_review(monkeypatch):

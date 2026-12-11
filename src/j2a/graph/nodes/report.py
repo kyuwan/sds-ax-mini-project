@@ -93,7 +93,9 @@ def _edited_section(state: J2AState) -> list[str]:
         lines.append("- 수정 검증 실패:")
         lines += [f"  - {e}" for e in edit_errors]
     else:
-        lines.append("- 수정 검증(actionlint, `uses` allowlist, secret 이름 규칙) 통과")
+        lines.append(
+            "- 수정 검증(actionlint, `uses` allowlist, secret 이름 규칙, `runs-on` 라벨) 통과"
+        )
     return lines
 
 

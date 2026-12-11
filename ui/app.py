@@ -36,7 +36,7 @@ from j2a.logging_setup import log_event, setup_logging
 from j2a.masking import mask
 from j2a.naming import InvalidName, normalize_name
 from j2a.rag.allowlist import AllowlistError
-from j2a.rag.index import run_index
+from j2a.rag.index import EmbeddingFailed, run_index
 from j2a.rag.lock import IndexBusy, index_running
 from j2a.rag.manifest import IndexOutdated, ensure_index_current, read_manifest
 from j2a.sample_gen import FEATURES, MAX_REQUEST_CHARS, GenerationError, generate_jenkinsfile
@@ -514,7 +514,8 @@ def show_review_screen(
 
     with st.form(f"{prefix}pr_edit_form_{step}"):
         st.markdown(
-            "**수정** (고친 yml은 actionlint·`uses` allowlist·secret 이름 검사를 다시 거칩니다)"
+            "**수정** (고친 yml은 actionlint·`uses` allowlist·secret 이름·`runs-on` 라벨 "
+            "검사를 다시 거칩니다)"
         )
         new_yaml = st.text_area(
             "yml", value=view["yaml"], height=320, key=f"{prefix}pr_edit_yaml_{step}"
@@ -827,6 +828,10 @@ def reindex(settings) -> None:
         st.error(
             mask(f"Action 표 오류로 색인하지 않았습니다. 기존 allowlist는 그대로입니다.\n\n{exc}")
         )
+        return
+    except EmbeddingFailed as exc:
+        log_event("index.failed", error=str(exc))
+        st.error(mask(f"{exc}\n\n기존 색인과 allowlist는 그대로입니다."))
         return
     except (IndexBusy, ConfigError) as exc:
         st.error(mask(str(exc)))

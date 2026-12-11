@@ -131,3 +131,34 @@ def test_dict_reply_is_accepted():
     reply = {"in_scope": False, "intent": "refuse", "repo": None, "reason": "날씨"}
 
     assert classify("오늘 날씨", model=FakeGuardModel(reply)).intent == "refuse"
+
+
+def test_guard_logs_llm_call_with_model_and_tokens(monkeypatch):
+    """에이전트가 아닌 LLM 호출도 모델·토큰 수·지연을 남긴다 (SERVICE.md 4.3절)."""
+    from j2a import llm
+
+    events = []
+    monkeypatch.setattr(llm, "log_event", lambda event, **f: events.append((event, f)))
+
+    classify("Jenkins agent label이 뭐야?", model=FakeGuardModel(decision()))
+
+    calls = [f for e, f in events if e == "llm.call"]
+    assert len(calls) == 1
+    call = calls[0]
+    assert call["purpose"] == "guard" and call["status"] == "ok"
+    assert call["model"] == "FakeGuardModel"
+    assert (call["input_tokens"], call["output_tokens"], call["total_tokens"]) == (10, 5, 15)
+    assert isinstance(call["latency_ms"], int)
+
+
+def test_guard_logs_failed_llm_call(monkeypatch):
+    from j2a import llm
+
+    events = []
+    monkeypatch.setattr(llm, "log_event", lambda event, **f: events.append((event, f)))
+
+    with pytest.raises(GuardError):
+        classify("Jenkins agent label이 뭐야?", model=FakeGuardModel(RuntimeError("boom")))
+
+    calls = [f for e, f in events if e == "llm.call"]
+    assert [(c["status"], c["error"]) for c in calls] == [("error", "RuntimeError")]

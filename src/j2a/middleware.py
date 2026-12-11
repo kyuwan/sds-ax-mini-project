@@ -106,7 +106,8 @@ class MaskingMiddleware(AgentMiddleware):
         return mask_message(result) if isinstance(result, ToolMessage) else result
 
 
-def _model_name(model: Any) -> str:
+def model_name(model: Any) -> str:
+    """로그에 남길 모델 이름 (모델 ID가 있으면 그 값)."""
     for attr in ("model_id", "model_name", "model"):
         name = getattr(model, attr, None)
         if isinstance(name, str) and name:
@@ -124,7 +125,7 @@ class LoggingMiddleware(AgentMiddleware):
     def wrap_model_call(
         self, request: ModelRequest, handler: Callable[[ModelRequest], ModelResponse]
     ) -> ModelResponse:
-        base = {"model": _model_name(request.model), "messages": len(request.messages)}
+        base = {"model": model_name(request.model), "messages": len(request.messages)}
         start = time.perf_counter()
         try:
             response = _as_response(handler(request))

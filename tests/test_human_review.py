@@ -253,3 +253,20 @@ def test_guard_pr_intent_is_not_run_as_pr():
     assert route_after_mask({"intent": "pr", "repo": "o/r", "jenkinsfile": "x"}) == "converter"
     assert route_after_mask({"intent": "pr", "repo": "o/r"}) == "notice"
     assert route_after_mask({"intent": "pr", "jenkinsfile": "x"}) == "notice"
+
+
+def test_approve_log_records_approved_hash(monkeypatch):
+    """승인 로그에 결정한 사람과 승인한 yml 해시를 남긴다 (SERVICE.md 4.3절)."""
+    from j2a.graph.nodes import human_review as human_review_mod
+
+    events = []
+    monkeypatch.setattr(human_review_mod, "log_event", lambda event, **f: events.append((event, f)))
+    run = PRRun(monkeypatch)
+    run.start()
+    view = run.view()
+    run.resume(approve(view))
+
+    decisions = [f for e, f in events if e == "review.decision"]
+    assert decisions == [
+        {"decision": "approve", "reviewer": "tester", "approved_yaml_sha256": view["yaml_sha256"]}
+    ]
