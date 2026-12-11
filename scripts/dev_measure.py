@@ -115,6 +115,20 @@ def measure_one(path: Path, graph) -> dict:
         "seconds": round(time.perf_counter() - started, 1),
         "crash": mask(crash) if crash else None,
         "history": attempts,
+        "final": _final(state.get("result")),
+    }
+
+
+def _final(result) -> dict | None:
+    """마지막 변환 결과(yml과 인용). 실패 원인을 값으로 확인하려고 남긴다. 마스킹한다."""
+    if result is None:
+        return None
+    return {
+        "workflow_yaml": mask(result.workflow_yaml),
+        "citations": [
+            {"yaml_path": c.yaml_path, "value": mask(c.value), "source": c.source}
+            for c in result.citations
+        ],
     }
 
 

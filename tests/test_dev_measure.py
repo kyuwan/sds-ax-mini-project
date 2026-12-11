@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
+import dev_measure  # noqa: E402
 from dev_measure import classify, field_of, summarize  # noqa: E402
 
 TOO_OLD = (
@@ -70,3 +71,20 @@ def test_summarize_counts_first_and_final_attempts():
     assert s["first_attempt_kinds"] == {"citation:missing": 2}
     assert s["final_failure_kinds"] == {"actionlint:too_old": 1}
     assert s["first_attempt_fields"] == {"if": 2}
+
+
+def test_final_keeps_masked_yaml_and_citations():
+    from j2a.graph.state import Citation, ConvertResult
+
+    token = "ghp_" + "a1B2c3D4" * 5
+    result = ConvertResult(
+        workflow_yaml=f"on: push\n# {token}\n",
+        citations=[Citation(yaml_path="on", value=token, source="Jenkinsfile:1")],
+        todos=[],
+        unconverted=[],
+        secrets_to_register=[],
+    )
+    final = dev_measure._final(result)
+    assert token not in str(final)
+    assert final["citations"][0]["source"] == "Jenkinsfile:1"
+    assert dev_measure._final(None) is None
