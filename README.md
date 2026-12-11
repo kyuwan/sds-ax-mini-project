@@ -5,7 +5,7 @@ Jenkinsfile을 GitHub Actions 워크플로로 변환하고, 사람의 승인을 
 - 서비스 명세: [SERVICE.md](SERVICE.md)
 - 개발 규칙과 코드 구조: [CLAUDE.md](CLAUDE.md)
 
-> 현재 상태: 3단계(GitHub MCP·휴먼 인 더 루프·PR)까지 구현했습니다. 4단계 `j2a eval`은 구현 전입니다.
+> 현재 상태: 4단계(평가)까지 구현했습니다. 첫 평가 결과는 전체 22/34(65%), RAG recall@3 0.95입니다(TASKS.md T48).
 
 ## 준비
 
