@@ -100,3 +100,48 @@ def test_errors_are_masked():
     assert errors
     assert all(FAKE_TOKEN not in e for e in errors)
     assert any("***" in e for e in errors)
+
+
+ARTIFACT_V3 = """\
+on: push
+jobs:
+  build:
+    runs-on: [self-hosted, linux, x64, standard]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/upload-artifact@v3
+        with:
+          name: dist
+          path: dist/
+"""
+
+
+def test_is_allowed_too_old_only_for_allowlisted_action_kind():
+    msg = 'the runner of "{}" action is too old to run on GitHub Actions. update it'
+    allowed = {"actions/upload-artifact@v3"}
+    ok = {"kind": "action", "message": msg.format("actions/upload-artifact@v3")}
+    assert actionlint_mod.is_allowed_too_old(ok, allowed)
+    other = {"kind": "action", "message": msg.format("actions/setup-node@v1")}
+    assert not actionlint_mod.is_allowed_too_old(other, allowed)
+    wrong_kind = {"kind": "expression", "message": ok["message"]}
+    assert not actionlint_mod.is_allowed_too_old(wrong_kind, allowed)
+
+
+@needs_actionlint
+def test_allowlisted_old_action_is_not_an_error():
+    # 가이드 9절이 정한 v3를 actionlint가 낡았다고 막아도 allowlist에 있으면 통과한다.
+    assert validate_workflow(ARTIFACT_V3) == []
+
+
+@needs_actionlint
+def test_old_action_outside_allowlist_still_fails():
+    errors = validate_workflow(ARTIFACT_V3.replace("upload-artifact@v3", "upload-artifact@v2"))
+    assert len(errors) == 1 and "too old" in errors[0] and "[action]" in errors[0]
+
+
+@needs_actionlint
+def test_allowlisted_old_action_fails_with_other_allowlist(tmp_path):
+    other = tmp_path / "allow.yaml"
+    other.write_text("actions:\n- uses: actions/checkout@v4\n", encoding="utf-8")
+    errors = validate_workflow(ARTIFACT_V3, allowlist_path=other)
+    assert len(errors) == 1 and "too old" in errors[0]

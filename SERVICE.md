@@ -128,7 +128,7 @@
 | `search_internal_guide` | 사내 가이드를 Chroma에서 검색합니다. 결과에 `파일:줄`을 포함합니다. | Converter, QA |
 | `list_allowed_actions` | 쓸 수 있는 Action 목록(`uses`·용도·`source`)을 돌려줍니다. RAG가 아니라 `actions_allowlist.yaml`을 직접 읽습니다(6.3절). | Converter |
 | `search_github_docs` | docs.github.com 공식 검색 API로 GitHub 문서만 검색합니다. | QA |
-| `validate_workflow` | actionlint로 yml을 검증합니다. LLM tool로 등록하지 않습니다. | Validator (코드가 직접 호출) |
+| `validate_workflow` | actionlint로 yml을 검증합니다. LLM tool로 등록하지 않습니다. 가이드 allowlist에 있는 `uses`의 "action is too old" 오류는 무시합니다(가이드가 정한 버전이 기준). | Validator (코드가 직접 호출) |
 | GitHub MCP 쓰기: `create_branch`, `create_or_update_file`, `create_pull_request` | 브랜치 생성, yml 커밋, PR 생성 | PR Publisher (승인 후) |
 | GitHub MCP 읽기: `list_branches`, `get_file_contents` | 브랜치 이름 중복과 기존 파일 확인 | Human Review (승인 화면 준비) |
 | GitHub MCP 읽기: `pull_request_read`, `actions_list`, `actions_get` (선택) | 만든 PR과 워크플로 실행 상태 조회 | PR Publisher |

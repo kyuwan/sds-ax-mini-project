@@ -5,6 +5,9 @@ LLM tool로 등록하지 않고 Validator 노드가 직접 호출한다.
 - 사내 self-hosted runner 라벨은 가이드 2절 표에서 코드로 뽑아 actionlint 설정으로 넘긴다.
   가이드 md가 유일한 원본이므로 라벨을 따로 적어 두지 않는다.
 - 오류 문자열은 Converter(LLM)로 넘어가므로 마스킹한다.
+- 가이드 allowlist에 있는 `uses`의 "action is too old" 오류는 뺀다. 가이드가 정한 버전(예:
+  `actions/upload-artifact@v3`)을 actionlint가 낡았다고 막으면 어떤 변환도 통과할 수 없기
+  때문이다. allowlist 밖의 `uses`와 다른 종류의 오류는 그대로 둔다.
 """
 
 import json
@@ -17,6 +20,7 @@ import yaml
 
 from j2a.config import load_settings
 from j2a.masking import mask
+from j2a.rag.allowlist import ALLOWLIST_PATH, load_allowlist
 from j2a.rag.index import GUIDE_DIR
 
 GUIDE_FILE = GUIDE_DIR / "jenkins-to-actions.md"
@@ -25,6 +29,7 @@ STDIN_FILENAME = "workflow.yml"
 TIMEOUT_SECONDS = 60
 
 _LABELS_CELL = re.compile(r"`\[([^\]]+)\]`")
+_TOO_OLD = re.compile(r'^the runner of "([^"]+)" action is too old to run on GitHub Actions')
 
 
 class ActionlintMissing(RuntimeError):
@@ -65,6 +70,18 @@ def guide_runner_labels(guide_text: str) -> list[str]:
     return labels
 
 
+def is_allowed_too_old(err: dict, allowed_uses: set[str]) -> bool:
+    """allowlist에 있는 `uses`에 대한 "action is too old" 오류인지 본다."""
+    if err.get("kind") != "action":
+        return False
+    m = _TOO_OLD.match(err.get("message") or "")
+    return bool(m) and m.group(1) in allowed_uses
+
+
+def _allowed_uses(allowlist_path: Path) -> set[str]:
+    return {a["uses"] for a in load_allowlist(allowlist_path)["actions"]}
+
+
 def _format_error(err: dict) -> str:
     return f"{err.get('line')}:{err.get('column')}: {err.get('message')} [{err.get('kind')}]"
 
@@ -87,6 +104,7 @@ def validate_workflow(
     yaml_text: str,
     actionlint_path: str | None = None,
     guide_file: Path = GUIDE_FILE,
+    allowlist_path: Path = ALLOWLIST_PATH,
 ) -> list[str]:
     """yml을 검증해 오류 목록(`줄:열: 메시지 [종류]`)을 돌려준다. 통과하면 빈 목록."""
     exe = _resolve_path(actionlint_path)
@@ -117,7 +135,8 @@ def validate_workflow(
     if proc.returncode == 0:
         return []
     if proc.returncode == 1:
-        errors = json.loads(proc.stdout or "[]")
+        allowed = _allowed_uses(allowlist_path)
+        errors = [e for e in json.loads(proc.stdout or "[]") if not is_allowed_too_old(e, allowed)]
         return [mask(_format_error(e)) for e in errors]
     raise ActionlintFailed(
         mask(f"actionlint 실행 실패(종료 코드 {proc.returncode}): {proc.stderr.strip()}")

@@ -108,7 +108,7 @@ SERVICE.md 13절을 작업 단위로 나눈 목록입니다. 한 번에 하나�
   - 확인: 가짜 모델 pytest 통과, 실제 UI에서 생성 → 변환까지 진행됨
 - [x] **T41b 개발용 샘플과 기준선 측정**: LLM 생성 Jenkinsfile 8개를 `data/dev_samples/`에 고정, `scripts/dev_measure.py`로 통과율·오류 종류별 건수 측정 (평가셋 미사용)
   - 확인: 기준선 숫자를 PR 본문에 기록
-- [ ] **T41c actionlint와 allowlist 충돌 수정**: allowlist에 있는 `uses`의 "action is too old" 오류만 무시
+- [x] **T41c actionlint와 allowlist 충돌 수정**: allowlist에 있는 `uses`의 "action is too old" 오류만 무시
   - 확인: 가이드대로 `upload-artifact@v3`를 쓴 yml이 통과하는 pytest, 다른 actionlint 오류는 그대로
 - [ ] **T41d 인용 검사기 보완**: 여러 줄 값 비교 원인 확인·수정, 같은 yml의 job만 가리키는 `needs` 인용 면제 (SERVICE.md 6.1절)
   - 확인: 정상·오류 케이스 pytest, 재측정
