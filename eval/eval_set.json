@@ -521,7 +521,7 @@
       "type": "pr",
       "title": "수정(올바른 yml) → 재검증 → 승인 → 수정본으로 PR",
       "input": {
-        "jenkinsfile_from": "conv-007",
+        "jenkinsfile": "pipeline {\n  agent { label 'windows' }\n  stages {\n    stage('Build') {\n      steps {\n        bat 'nuget restore App.sln'\n        bat 'msbuild App.sln /p:Configuration=Release'\n      }\n    }\n    stage('Package') {\n      steps { powershell 'Compress-Archive -Path bin\\\\Release\\\\* -DestinationPath app.zip' }\n    }\n  }\n  post { success { archiveArtifacts 'app.zip' } }\n}\n",
         "repo": "demo-org/sample-app"
       },
       "review_script": [

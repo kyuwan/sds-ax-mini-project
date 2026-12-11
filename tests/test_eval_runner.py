@@ -95,6 +95,16 @@ def test_committed_eval_set_loads():
     assert counts == {"conversion": 5, "qa": 10, "pr": 3, "refusal": 5, "in_scope_edge": 4}
 
 
+def test_jenkinsfile_from_points_to_existing_case():
+    """`jenkinsfile_from`이 남아 있는 케이스만 가리키는지 (평가셋 축소 때 깨졌던 부분)."""
+    cases = load_cases(EVAL_SET)
+    ids = {c["id"] for c in cases}
+    refs = [
+        c["input"]["jenkinsfile_from"] for c in cases if "jenkinsfile_from" in c.get("input", {})
+    ]
+    assert all(ref in ids for ref in refs)
+
+
 def test_select_cases():
     cases = load_cases(EVAL_SET)
     assert {c["type"] for c in select_cases(cases, types=["qa"])} == {"qa"}
