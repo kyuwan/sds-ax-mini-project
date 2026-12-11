@@ -115,15 +115,14 @@ tests/
   - 서브 에이전트에는 MaskingMiddleware와 LoggingMiddleware를 붙입니다.
   - 코드 노드는 같은 마스킹·로깅 모듈을 직접 호출합니다.
   - 최종 응답, 화면, PR 본문도 내보내기 전에 마스킹합니다.
-- **Sonnet 5.5 (Bedrock global 프로필)**: 모델 제약은 SERVICE.md 4.1절에 있습니다. 구현할 때는 다음을 지킵니다.
-  - temperature를 고정하지 말고 effort를 설정으로 고정합니다.
-  - 구조화 출력은 Bedrock 네이티브 JSON 스키마 방식으로 통일합니다(2026-12-10 확인, `scripts/check_structured_output.py`). 방식 이름은 `llm.STRUCTURED_OUTPUT_METHOD` 상수를 씁니다.
+- **Sonnet 4.5 (Bedrock US 교차 리전 프로필, `us-east-1`)**: 모델 제약은 SERVICE.md 4.1절에 있습니다. 구현할 때는 다음을 지킵니다.
+  - 이 모델에는 `reasoning_effort`가 적용되지 않습니다(`langchain-aws`가 경고를 내고 값을 뺍니다). thinking 없이 동작하고 temperature는 모델 기본값입니다.
+  - 구조화 출력은 Bedrock 네이티브 JSON 스키마 방식으로 통일합니다(Sonnet 5.5에서 2026-12-10, Sonnet 4.5에서 2026-12-11 확인, `scripts/check_structured_output.py`). 방식 이름은 `llm.STRUCTURED_OUTPUT_METHOD` 상수를 씁니다.
     - 단일 호출(Guard): `model.with_structured_output(스키마, method="json_schema")`
     - 에이전트(Converter, QA): `create_agent(..., response_format=ProviderStrategy(스키마))`로 명시합니다. tool 호출과 함께 동작합니다. 자동 선택에 맡기지 않는 이유는, 모델 프로필이 바뀌면 tool 강제 방식(`ToolStrategy`)으로 넘어갈 수 있기 때문입니다.
-    - `function_calling`: 호출은 성공했지만 tool 강제(`tool_choice`)가 빠진 채 동작하므로 스키마 응답이 보장되지 않아 쓰지 않습니다.
-    - `prompt_prefill`: 모델이 assistant prefill을 지원하지 않아 실패합니다.
+    - `function_calling`, `prompt_prefill`: Sonnet 4.5에서는 동작하지만 Sonnet 5.5에서는 각각 tool 강제가 빠지거나 실패했습니다. 모델을 바꿔도 같은 코드가 동작하도록 쓰지 않습니다.
     - 모델을 바꾸면 이 스크립트를 다시 실행합니다.
-  - thinking 블록은 대화 앞부분과 묶여 있어서, 이전 턴 메시지를 고치면 400 오류가 날 수 있습니다. 재시도할 때 이전 메시지를 편집하지 말고 새 메시지를 덧붙입니다.
+  - 재시도할 때 이전 메시지를 편집하지 말고 새 메시지를 덧붙입니다. thinking을 쓰는 모델에서는 thinking 블록이 대화 앞부분과 묶여 있어 이전 턴을 고치면 400 오류가 납니다.
 - **인용 검사기와 allowlist**
   - 인용 검사기는 Chroma를 거치지 않고 파일을 직접 읽어 `파일:줄`을 확인합니다.
   - `actions_allowlist.yaml` 맨 위에는 생성에 쓴 md 해시를 기록합니다.

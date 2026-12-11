@@ -1,4 +1,4 @@
-"""Sonnet 5.5에서 동작하는 구조화 출력 방식을 실제 Bedrock 호출로 확인한다.
+"""설정한 모델에서 동작하는 구조화 출력 방식을 실제 Bedrock 호출로 확인한다.
 
 실행: uv run python scripts/check_structured_output.py
 - `.env`의 Bedrock 설정을 쓰고, 비용을 줄이려고 effort는 low로 호출한다.
