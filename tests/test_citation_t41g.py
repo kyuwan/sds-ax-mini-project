@@ -210,3 +210,34 @@ def test_cron_without_timezone_change_fails():
 def test_cron_guide_line_alone_fails():
     guide = f"{GUIDE}:{_line_of('triggers { cron(')}"
     assert _cron_check("0 3 * * 1-5", guide)
+
+
+# --- 원본 줄만 인용했을 때 가이드 줄 안내 ---
+
+_IF_YML = """\
+on: push
+jobs:
+  build:
+    runs-on: [self-hosted, linux, x64, standard]
+    steps:
+      - if: success()
+        run: echo ok
+"""
+
+
+def test_origin_only_citation_error_points_to_guide_line():
+    errors = _check(("jobs.build.steps[0].if", "success()", "Jenkinsfile:9"), yml=_IF_YML)
+    msg = next(e for e in errors if "steps[0].if" in e)
+    assert "원본 줄만 인용했습니다" in msg
+    line = _line_of("`post { success { } }`")
+    assert f"{GUIDE}:{line}" in msg
+
+
+def test_origin_and_guide_citation_passes_without_hint():
+    line = _line_of("`post { success { } }`")
+    errors = _check(
+        ("jobs.build.steps[0].if", "success()", "Jenkinsfile:9"),
+        ("jobs.build.steps[0].if", "success()", f"{GUIDE}:{line}"),
+        yml=_IF_YML,
+    )
+    assert not [e for e in errors if "steps[0].if" in e]
