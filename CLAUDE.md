@@ -61,6 +61,7 @@ src/j2a/
   yaml_lines.py      # yml 경로 → 줄 번호 (UI 줄별 출처 표시)
   history.py         # 변환 기록 저장·목록 (history/, 마스킹, 최근 100개)
   naming.py          # PR 이름 규칙: <name> 정규화, 브랜치, 워크플로 경로, PR 제목 기본값
+  sample_gen.py      # UI "LLM으로 생성": 테스트용 Jenkinsfile 생성과 형태·항목 검사 (CLI 없음)
   rag/               # chunker.py(H2 분할), index.py(색인), manifest.py(해시 검사), lock.py(색인 잠금), allowlist.py(Action 표 → yaml)
   tools/             # guide_search, allowlist_lookup, docs_search, actionlint, github_mcp
   graph/
@@ -69,7 +70,7 @@ src/j2a/
     checkpoint.py    # SqliteSaver 열기, request_id = thread_id, 역직렬화 허용 목록(상태 모델만)
     nodes/           # guard, validator, human_review, pr_publisher
     agents/          # converter, qa (create_agent)
-  prompts/           # guard.md, converter.md, qa.md
+  prompts/           # guard.md, converter.md, qa.md, jenkinsfile_gen.md
   cli.py             # Typer
 ui/app.py            # Streamlit (설정은 .streamlit/config.toml: localhost 전용)
 data/guide/          # 사내 전환 가이드 md (원본)
