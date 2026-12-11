@@ -494,7 +494,7 @@ def show_review_screen(
     elif reject_clicked:
         decision = reject_decision(reviewer)
     if decision is not None:
-        log_event("ui.pr_decision", decision=decision["decision"])
+        log_event("ui.pr_decision", request_id=current["request_id"], decision=decision["decision"])
         try:
             with st.spinner("처리하는 중입니다…"):
                 st.session_state[session_key] = decide_pr(settings, current, decision)
@@ -613,10 +613,11 @@ def pending_tab(settings) -> None:
         st.info("이미 처리된 요청입니다. [새로 고침]을 누르세요.")
         return
     # 다른 화면에서 고쳤을 수 있으므로 화면 값은 매번 checkpointer에서 다시 읽는다
-    step = current["step"] if current is not None and current["request_id"] == chosen else 0
-    current = pr_snapshot(state, f"resume {chosen[:8]}", step)
+    same = current is not None and current["request_id"] == chosen
+    if not same:
+        log_event("ui.pending_open", request_id=chosen)  # 고를 때 한 번만 남긴다
+    current = pr_snapshot(state, f"resume {chosen[:8]}", current["step"] if same else 0)
     st.session_state["pending_pr"] = current
-    log_event("ui.pending_open", request_id=chosen)
     st.divider()
     reviewer = reviewer_input("pending_reviewer")
     show_review_screen(settings, current, reviewer, prefix="pending_", session_key="pending_pr")
