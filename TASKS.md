@@ -130,6 +130,10 @@ SERVICE.md 13절을 작업 단위로 나눈 목록입니다. 한 번에 하나�
     - 여러 줄에 걸친 조건(`when { anyOf { branch ... } }`): 9절 `anyOf`/`allOf` 행과 부분별 인용으로 해결
     - 원본 줄과 가이드 줄 중 하나만 인용(`if: always()`, `with.status`), 원본에 없는 step `name`: 프롬프트·1절 규칙으로 줄었지만 실행마다 가끔 남음
 
+- [x] **T41i 인용 오류에 가이드 줄 안내**: `if: always()`처럼 원본 줄만 인용해 실패하면, 오류 메시지에 값이 글자 그대로 있는 가이드 줄(최대 3개)을 붙임. 판정 기준은 그대로
+  - 원인: UI에서 `post { always/success }`가 있는 Jenkinsfile이 3회 모두 같은 인용(Jenkinsfile 줄만)으로 실패. 재시도 오류 메시지가 고칠 단서를 주지 못함. conv-001 실패도 같은 패턴
+  - 확인: 원본 줄만 인용하면 9절 줄 안내, 가이드 줄을 함께 인용하면 통과하는 pytest
+
 - [x] **T49 LLM 생성 항목 단순화**: UI "LLM으로 생성"의 항목을 쉬운 것 20개(Maven, Gradle, Node.js, Python, Cron, Windows 라벨, SSH 배포, Docker 빌드 등)로 바꾸고, 생성 프롬프트를 단순한 Jenkinsfile 위주로(stage 2~4개, 15~50줄, Groovy 로직 없음) 고침. SERVICE.md 3.5절 반영
   - 확인: 항목 20개와 키워드 pytest, UI 테스트
 

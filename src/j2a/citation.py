@@ -612,12 +612,46 @@ def _collect(
             value, origin_lines, var_rows
         ):
             continue
-        errors.append(
+        message = (
             f"{path}: {srcs} - 인용한 줄에 값의 근거가 없습니다. 값이 나오는 줄을 인용하세요. "
             "가이드 규칙의 `<자리표시자>`에 원본 값을 넣었다면 그 가이드 줄과 값이 있는 원본 줄을 "
             "함께 인용하세요."
         )
+        if all(c.file in origin_files for c in group):
+            message += _guide_hint(pieces, sources, origin_files)
+        errors.append(message)
     return errors, cited
+
+
+_HINT_LIMIT = 3
+
+
+def _guide_hint(
+    pieces: list[str], sources: dict[str, list[str]], origin_files: frozenset[str]
+) -> str:
+    """원본 줄만 인용해 실패했을 때, 값이 글자 그대로 있는 가이드 줄을 알려 주는 문구.
+
+    재시도에서 모델이 같은 원본 줄만 다시 인용하는 일을 줄이려는 안내일 뿐, 판정은 바꾸지 않는다.
+    """
+    found: list[str] = []
+    for file, lines in sources.items():
+        if file in origin_files:
+            continue
+        for no, line in enumerate(lines, 1):
+            normed = _norm(line)
+            if any(p in normed for p in pieces):
+                found.append(f"{file}:{no}")
+                if len(found) >= _HINT_LIMIT:
+                    break
+        if len(found) >= _HINT_LIMIT:
+            break
+    if not found:
+        return ""
+    shown = ", ".join(found)
+    return (
+        f" 원본 줄만 인용했습니다. 원본을 가이드 규칙으로 바꾼 값이면 그 규칙 줄도 함께 인용하세요."
+        f" 값이 글자 그대로 있는 가이드 줄: {shown}"
+    )
 
 
 # --- (2) 필드별 규칙 ----------------------------------------------------------
