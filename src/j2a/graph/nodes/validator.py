@@ -61,7 +61,8 @@ EDIT_TAG = "[수정 검증]"
 def review_validator_node(state: J2AState) -> dict:
     """사람이 승인 화면에서 고친 yml을 검증한다 (SERVICE.md 3.2절 수정).
 
-    actionlint, `uses` allowlist, `secrets.*` 이름 규칙만 본다. 사람이 바꾼 값은 출처 근거
+    actionlint, `uses` allowlist, `secrets.*` 이름 규칙, `runs-on` 라벨만 본다.
+    사람이 바꾼 값은 출처 근거
     검사에서 빼고 `edited_paths`로 남긴다. 결과와 관계없이 Human Review로 돌아가고
     `attempts`는 늘리지 않는다.
     """

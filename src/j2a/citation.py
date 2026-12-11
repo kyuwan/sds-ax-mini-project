@@ -57,6 +57,7 @@ _EXEMPT_EXPR = re.compile(r"\$\{\{\s*(?:github\.[^}]*?|secrets\.GITHUB_TOKEN)\s*
 _CREDENTIAL_ID = re.compile(r"""(?:credentialsId\s*:\s*|credentials\(\s*)['"]([^'"]+)['"]""")
 _DEFAULT_BULLET = re.compile(r"^(\s*)[-*]\s+\*\*기본값\*\*")
 _TABLE_SECRET = re.compile(r"`([A-Z0-9_]+)`")
+_RUNNER_LABELS = re.compile(r"`\[(self-hosted(?:,\s*[\w.-]+)+)\]`")
 _WORD = re.compile(r"\w+")
 _PLACEHOLDER = re.compile(r"<[^<>\s]+>")
 _CODE_SPAN = re.compile(r"`([^`]+)`")
@@ -69,6 +70,7 @@ _NULL_TEXTS = {"", "null", "~"}
 
 GITHUB_TOKEN = "GITHUB_TOKEN"
 COMMON_SECRET_HEADING = "공용 secret"
+RUNNER_HEADING = "Runner 목록"
 DEFAULT_KEYWORD = "기본값"
 SECRET_SUFFIXES = ("", "_USERNAME", "_PASSWORD", "_B64", "_USR", "_PSW")
 
@@ -291,6 +293,45 @@ def common_secrets(guide_lines: list[str]) -> set[str]:
             first_cell = line.strip().strip("|").split("|")[0]
             names.update(_TABLE_SECRET.findall(first_cell))
     return names
+
+
+def runner_labels(guide_lines: list[str]) -> set[tuple[str, ...]]:
+    """가이드 "Runner 목록" 절 표에 있는 `runs-on` 라벨 배열."""
+    labels: set[tuple[str, ...]] = set()
+    inside = False
+    for line in guide_lines:
+        if line.startswith("#"):
+            inside = RUNNER_HEADING in line
+            continue
+        if inside and line.strip().startswith("|"):
+            for m in _RUNNER_LABELS.finditer(line):
+                labels.add(tuple(part.strip() for part in m.group(1).split(",")))
+    return labels
+
+
+def _runs_on_errors(doc: Mapping, labels: set[tuple[str, ...]]) -> list[str]:
+    """job마다 `runs-on`이 가이드 Runner 목록의 라벨 배열과 같은지 본다.
+
+    `${{ }}` 식으로 정한 값은 코드로 확인할 수 없으므로 건너뛴다.
+    """
+    jobs = doc.get("jobs")
+    if not isinstance(jobs, Mapping):
+        return []
+    errors = []
+    for name, job in jobs.items():
+        if not isinstance(job, Mapping) or "runs-on" not in job:
+            continue
+        value = job["runs-on"]
+        items = value if isinstance(value, list) else [value]
+        texts = tuple(_text(v) for v in items)
+        if any("${{" in v for v in texts) or texts in labels:
+            continue
+        errors.append(
+            f"jobs.{name}.runs-on: 라벨 {list(texts)}은 가이드 2절 사내 Runner 목록에 없습니다. "
+            "GitHub 호스팅 runner(`ubuntu-latest` 등)는 쓸 수 없고, "
+            "표의 라벨 배열을 그대로 써야 합니다."
+        )
+    return errors
 
 
 def derived_secrets(jenkinsfile: str) -> set[str]:
@@ -602,6 +643,7 @@ def check_edited_workflow(
 
     `result.workflow_yaml`은 고친 yml, `result.citations`는 그 전의 인용이다.
     - `uses`는 allowlist와 글자 그대로 같아야 하고, `secrets.*` 이름은 규칙을 따라야 한다.
+    - job의 `runs-on`은 가이드 2절 Runner 목록의 라벨 배열과 같아야 한다.
     - 출처 근거 검사는 하지 않는다. 경로와 값이 그대로인 인용만 남기고, 인용이 없는 값의
       경로는 "사람이 수정한 값"으로 돌려준다. actionlint는 호출하는 쪽이 따로 돌린다.
     돌려주는 값: (오류, 남은 인용, 사람이 수정한 경로)
@@ -614,7 +656,8 @@ def check_edited_workflow(
         return ["yml 최상위가 매핑이 아닙니다."], [], []
     lib = dict(shared_lib or {})
     sources = load_sources(jenkinsfile, guide_dir, root, lib)
-    _, allowed_uses, allowed_secrets = _rule_inputs(jenkinsfile, lib, sources, allowlist_path)
+    origin, allowed_uses, allowed_secrets = _rule_inputs(jenkinsfile, lib, sources, allowlist_path)
+    guide_lines = [line for f, ls in sources.items() if f not in origin for line in ls]
 
     kept = []
     for c in result.citations:
@@ -623,7 +666,7 @@ def check_edited_workflow(
             kept.append(c)
     covered = {c.yaml_path for c in kept}
 
-    errors: list[str] = []
+    errors: list[str] = _runs_on_errors(doc, runner_labels(guide_lines))
     edited: list[str] = []
     for leaf in _walk(doc):
         if leaf.field == "uses" and leaf.value not in allowed_uses:

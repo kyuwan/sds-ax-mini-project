@@ -22,7 +22,10 @@ from j2a.tools.github_mcp import PUBLISH_TOOLS, REVIEW_READ_TOOLS
 REQUEST_ID = "3f9a1c2e-7b4d-4e1a-9c3b-0123456789ab"
 BRANCH = "j2a/ci-3f9a1c2e"
 PATH = ".github/workflows/ci.yml"
-YML = "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make build\n"
+YML = (
+    "on: push\njobs:\n  build:\n    runs-on: [self-hosted, linux, x64, standard]\n"
+    "    steps:\n      - run: make build\n"
+)
 SECRET = "supersecret123"
 READS = set(REVIEW_READ_TOOLS)
 

@@ -51,7 +51,7 @@ def test_unchanged_values_keep_citations_and_changed_are_edited():
     assert errors == []
     assert [c.yaml_path for c in kept] == ["on"]
     assert "jobs.build.steps[0].run" in edited
-    assert "jobs.build.runs-on" in edited
+    assert any(p.startswith("jobs.build.runs-on") for p in edited)
     assert "on" not in edited
 
 
@@ -73,6 +73,25 @@ def test_secret_names_follow_rule():
     errors, _, _ = check_edited_workflow(result(yml), jenkinsfile)
     assert len(errors) == 1
     assert "RANDOM_NAME" in errors[0]
+
+
+def test_runs_on_must_be_guide_runner_label():
+    yml = YML.replace("[self-hosted, linux, x64, standard]", "ubuntu-latest")
+    errors, _, _ = check_edited_workflow(result(yml), "pipeline {}")
+    assert len(errors) == 1
+    assert "jobs.build.runs-on" in errors[0] and "ubuntu-latest" in errors[0]
+
+
+def test_runs_on_other_guide_label_and_expression_pass():
+    yml = YML.replace("standard]", "docker]")
+    assert check_edited_workflow(result(yml), "pipeline {}")[0] == []
+    yml = YML.replace("[self-hosted, linux, x64, standard]", "${{ matrix.runner }}")
+    assert check_edited_workflow(result(yml), "pipeline {}")[0] == []
+
+
+def test_runs_on_label_order_must_match():
+    yml = YML.replace("[self-hosted, linux, x64, standard]", "[linux, self-hosted, x64, standard]")
+    assert len(check_edited_workflow(result(yml), "pipeline {}")[0]) == 1
 
 
 def test_unparsable_yaml_is_an_error():
