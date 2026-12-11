@@ -1,6 +1,7 @@
 """테스트 공용 가짜 객체."""
 
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+from langchain_core.messages import AIMessage
 
 
 class FakeAgentModel(GenericFakeChatModel):
@@ -35,14 +36,20 @@ class FakeGuardModel:
         self.method = None
         self.seen: list = []
 
-    def with_structured_output(self, schema, method=None):
-        self.schema, self.method = schema, method
+    def with_structured_output(self, schema, method=None, include_raw=False):
+        self.schema, self.method, self.include_raw = schema, method, include_raw
         return self
 
     def invoke(self, messages):
         self.seen.append(messages)
         if isinstance(self.reply, Exception):
             raise self.reply
+        if self.include_raw:
+            raw = AIMessage(
+                content="",
+                usage_metadata={"input_tokens": 10, "output_tokens": 5, "total_tokens": 15},
+            )
+            return {"raw": raw, "parsed": self.reply, "parsing_error": None}
         return self.reply
 
 

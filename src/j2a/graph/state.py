@@ -147,3 +147,4 @@ class J2AState(TypedDict):
     edited_paths: list[str]  # 사람이 바꿔 출처 근거가 없는 yml 경로
     review_notice: str | None  # 승인 화면에 띄울 안내(잘못된 입력, 덮어쓰기 확인 필요 등)
     pr_status: PRStatus | None
+    pr_from_conversion: bool  # UI 변환 결과로 시작한 PR. 다시 검증에 실패해도 다시 변환하지 않음

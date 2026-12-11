@@ -13,7 +13,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from j2a.graph.state import GuardDecision, J2AState
-from j2a.llm import STRUCTURED_OUTPUT_METHOD, get_chat_model
+from j2a.llm import get_chat_model, invoke_structured
 from j2a.logging_setup import log_event
 from j2a.masking import mask
 from j2a.prompts import load_prompt
@@ -75,14 +75,13 @@ def classify(
 ) -> GuardDecision:
     """요청 하나를 판정한다. 보정한 판정을 돌려준다. 실패하면 GuardError."""
     model = model if model is not None else get_chat_model()
-    runnable = model.with_structured_output(GuardDecision, method=STRUCTURED_OUTPUT_METHOD)
     messages = [
         SystemMessage(load_prompt("guard")),
         HumanMessage(build_guard_input(user_input, has_jenkinsfile)),
     ]
     started = time.perf_counter()
     try:
-        raw = runnable.invoke(messages)
+        raw = invoke_structured(model, GuardDecision, messages, "guard")
     except Exception as exc:
         log_event("guard.error", error=type(exc).__name__)
         raise GuardError(f"Guard 판정에 실패했습니다: {type(exc).__name__}") from exc

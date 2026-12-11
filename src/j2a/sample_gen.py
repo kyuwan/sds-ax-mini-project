@@ -15,7 +15,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
 
-from j2a.llm import STRUCTURED_OUTPUT_METHOD, get_chat_model
+from j2a.llm import get_chat_model, invoke_structured
 from j2a.logging_setup import log_event
 from j2a.masking import mask
 from j2a.prompts import load_prompt
@@ -245,14 +245,13 @@ def generate_jenkinsfile(
     if len(request) > MAX_REQUEST_CHARS:
         raise GenerationError(f"추가 요청은 {MAX_REQUEST_CHARS}자까지 쓸 수 있습니다.")
     model = model if model is not None else get_chat_model()
-    runnable = model.with_structured_output(GeneratedJenkinsfile, method=STRUCTURED_OUTPUT_METHOD)
     messages = [
         SystemMessage(load_prompt("jenkinsfile_gen")),
         HumanMessage(build_request(feature_ids, request)),
     ]
     started = time.perf_counter()
     try:
-        raw = runnable.invoke(messages)
+        raw = invoke_structured(model, GeneratedJenkinsfile, messages, "sample_gen")
     except Exception as exc:
         log_event("sample_gen.error", error=type(exc).__name__)
         raise GenerationError(f"Jenkinsfile 생성에 실패했습니다: {type(exc).__name__}") from exc

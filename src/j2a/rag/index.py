@@ -1,6 +1,7 @@
 """가이드 chunk를 임베딩해 Chroma에 색인한다 (SERVICE.md 5.3절).
 
 매번 컬렉션을 지우고 전체를 다시 만든다. 지운 섹션이 남지 않게 하기 위해서다.
+임베딩을 먼저 끝낸 뒤에 지우므로, 임베딩이 실패하면 기존 색인이 그대로 남는다.
 """
 
 from collections.abc import Sequence
@@ -9,7 +10,6 @@ from pathlib import Path
 
 import yaml
 from langchain_chroma import Chroma
-from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 
 from j2a.masking import mask
@@ -45,15 +45,42 @@ def open_index(embeddings: Embeddings, persist_dir: str) -> Chroma:
     )
 
 
-def build_index(chunks: Sequence[Chunk], embeddings: Embeddings, persist_dir: str) -> int:
-    """기존 컬렉션을 지우고 chunk 전체를 다시 색인한다. 저장한 문서 수를 돌려준다."""
+class EmbeddingFailed(RuntimeError):
+    """임베딩 단계에서 실패했다. 기존 색인과 매니페스트는 건드리지 않았다."""
+
+
+def embed_chunks(chunks: Sequence[Chunk], embeddings: Embeddings) -> list[list[float]]:
+    """chunk를 임베딩한다. 임베딩 API로 나가는 텍스트이므로 마스킹을 거친다."""
+    if not chunks:
+        return []
+    try:
+        return embeddings.embed_documents([mask(c.text) for c in chunks])
+    except Exception as exc:
+        raise EmbeddingFailed(mask(f"가이드 임베딩에 실패했습니다: {exc}")) from exc
+
+
+def write_index(
+    chunks: Sequence[Chunk],
+    vectors: Sequence[Sequence[float]],
+    embeddings: Embeddings,
+    persist_dir: str,
+) -> int:
+    """기존 컬렉션을 지우고 미리 만든 임베딩으로 다시 채운다. 저장한 문서 수를 돌려준다."""
     open_index(embeddings, persist_dir).delete_collection()
     store = open_index(embeddings, persist_dir)
     if chunks:
-        # 임베딩 API로 나가는 텍스트이므로 마스킹을 거친다.
-        docs = [Document(page_content=mask(c.text), metadata=c.metadata()) for c in chunks]
-        store.add_documents(docs, ids=[_chunk_id(c) for c in chunks])
+        store._collection.upsert(
+            ids=[_chunk_id(c) for c in chunks],
+            embeddings=[list(v) for v in vectors],
+            documents=[mask(c.text) for c in chunks],
+            metadatas=[c.metadata() for c in chunks],
+        )
     return store._collection.count()
+
+
+def build_index(chunks: Sequence[Chunk], embeddings: Embeddings, persist_dir: str) -> int:
+    """chunk 전체를 임베딩한 뒤 컬렉션을 다시 만든다. 임베딩이 실패하면 기존 컬렉션은 그대로다."""
+    return write_index(chunks, embed_chunks(chunks, embeddings), embeddings, persist_dir)
 
 
 @dataclass(frozen=True)
@@ -82,21 +109,22 @@ def run_index(
 ) -> IndexReport:
     """`j2a index`와 UI [다시 색인] 버튼이 부르는 색인 작업 (SERVICE.md 5.3절).
 
-    Chroma 색인, allowlist 생성, 매니페스트 기록을 한 번에 한다. 순서는 일부만 갱신되는 일을
-    막도록 정했다.
-    1. 매니페스트를 먼저 지운다. 이후 어디서 실패해도 다른 명령은 "색인이 없습니다"로 멈춘다.
-    2. allowlist를 메모리에서 만든다. 표가 깨졌으면 임베딩 전에 AllowlistError로 실패하고
-       기존 yaml은 그대로 둔다.
-    3. Chroma를 다시 색인한다.
-    4. allowlist yaml을 쓴다.
+    Chroma 색인, allowlist 생성, 매니페스트 기록을 한 번에 한다. 실패하면 기존 색인·allowlist·
+    매니페스트를 그대로 두도록(3.5절) 순서를 정했다.
+    1. allowlist를 메모리에서 만든다. 표가 깨졌으면 AllowlistError로 실패한다.
+    2. chunk를 임베딩한다. 실패하면 EmbeddingFailed. 여기까지는 디스크를 건드리지 않는다.
+    3. 매니페스트를 지운다. 이후 어디서 실패해도 다른 명령은 "색인이 없습니다"로 멈춘다.
+    4. Chroma를 다시 채우고 allowlist yaml을 쓴다.
     5. 매니페스트를 마지막에 쓴다. 매니페스트가 있으면 색인이 끝까지 성공했다는 뜻이다.
     전체를 잠금 파일로 감싸 색인이 한 번에 하나만 돈다. 이미 돌고 있으면 IndexBusy.
     """
     with index_lock(persist_dir):
-        remove_manifest(persist_dir)
         allowlist = build_allowlist(guide_dir, root)
         chunks = load_chunks(guide_dir, root)
-        count = build_index(chunks, embeddings, persist_dir)
+        vectors = embed_chunks(chunks, embeddings)
+
+        remove_manifest(persist_dir)
+        count = write_index(chunks, vectors, embeddings, persist_dir)
 
         before = _previous_uses(allowlist_path)
         uses = [a["uses"] for a in allowlist["actions"]]

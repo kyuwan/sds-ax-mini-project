@@ -147,6 +147,19 @@ SERVICE.md 13절을 작업 단위로 나눈 목록입니다. 한 번에 하나�
 - [x] **T49 LLM 생성 항목 단순화**: UI "LLM으로 생성"의 항목을 쉬운 것 20개(Maven, Gradle, Node.js, Python, Cron, Windows 라벨, SSH 배포, Docker 빌드 등)로 바꾸고, 생성 프롬프트를 단순한 Jenkinsfile 위주로(stage 2~4개, 15~50줄, Groovy 로직 없음) 고침. SERVICE.md 3.5절 반영
   - 확인: 항목 20개와 키워드 pytest, UI 테스트
 
+- [x] **T50 명세와 코드 맞추기**: SERVICE.md 전체를 코드와 대조해 다른 곳 12건 정리
+  - 코드를 명세에 맞춤
+    - 다시 색인: 임베딩을 먼저 끝낸 뒤 기존 색인·매니페스트를 바꿈. 임베딩이 실패하면 기존 색인과 allowlist가 그대로 남고, CLI·UI가 오류를 보여 줌(3.5절)
+    - 승인 로그에 승인한 yml 해시(`approved_yaml_sha256`)를 남김(4.3절)
+    - Guard와 Jenkinsfile 생성의 LLM 호출도 `llm.call`(모델, 토큰 수, 지연)을 남김(`llm.invoke_structured`, 4.3절)
+    - UI 변환 탭에서 시작한 PR은 다시 검증에 실패하면 다시 변환하지 않고 실패 보고서로 끝냄(`pr_from_conversion`, 3.2절)
+    - 수정 검증 안내 문구(UI·보고서)에 `runs-on` 라벨을 넣음, chunk 수 주석 17 → 18
+  - 명세를 코드에 맞춤 (사용자 확인)
+    - 4.4절 흐름: 의도를 미리 정한 요청은 Guard를 건너뜀, Guard가 판정한 pr은 명령 안내로 끝냄
+    - 6.1절 그 밖의 필드: 원본 줄을 인용하고, 가이드 규칙으로 바꾼 값은 규칙 줄도 함께. 가이드 줄만은 "기본값"뿐
+    - 5.3절: allowlist 해시 비교와 매니페스트가 없을 때도 멈춤, 8.1절 결과 파일 이름, 3.5절 변환 기록 범위, 3.2절 이름이 비면 오류
+  - 확인: pytest(색인 실패 시 기존 색인 유지, 승인 로그 해시, Guard `llm.call`, UI PR 다시 검증 실패)
+
 ## M5. 4단계: 평가
 
 - [x] **T42 RAG recall@3 측정**: `eval/rag_samples.json` 21문항 (17절 질문 추가), `j2a eval --rag` → recall@3 0.95 (20/21, 2026-12-11)

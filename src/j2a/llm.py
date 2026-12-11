@@ -5,10 +5,19 @@ effort를 지원하지 않는 모델(Sonnet 4.5)이면 langchain-aws가 effort�
 (SERVICE.md 4.1절).
 """
 
+import logging
+import time
+from collections.abc import Sequence
+from typing import Any
+
 from botocore.config import Config
 from langchain_aws import BedrockEmbeddings, ChatBedrockConverse
+from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import BaseMessage
 
 from j2a.config import Settings, load_settings
+from j2a.logging_setup import log_event
+from j2a.middleware import model_name
 
 # 구조화 출력 방식. scripts/check_structured_output.py로 확인한 방식이며 CLAUDE.md에 기록한다.
 # Guard와 Converter는 이 상수만 쓴다.
@@ -54,3 +63,47 @@ def get_embeddings(settings: Settings | None = None) -> BedrockEmbeddings:
         dimensions=EMBEDDING_DIMENSIONS,
         normalize=True,
     )
+
+
+def invoke_structured(
+    model: BaseChatModel, schema: type, messages: Sequence[BaseMessage], purpose: str
+) -> Any:
+    """구조화 출력 단일 호출 (Guard, Jenkinsfile 생성). 파싱한 결과를 돌려준다.
+
+    에이전트가 아닌 호출은 LoggingMiddleware를 거치지 않으므로, 여기서 `llm.call`(모델, 토큰 수,
+    지연)을 남긴다 (SERVICE.md 4.3절). 토큰 수는 원본 응답의 `usage_metadata`에서 읽는다.
+    """
+    runnable = model.with_structured_output(
+        schema, method=STRUCTURED_OUTPUT_METHOD, include_raw=True
+    )
+    base = {"purpose": purpose, "model": model_name(model), "messages": len(messages)}
+    started = time.perf_counter()
+    try:
+        out = runnable.invoke(list(messages))
+    except Exception as exc:
+        log_event(
+            "llm.call",
+            level=logging.ERROR,
+            **base,
+            latency_ms=round((time.perf_counter() - started) * 1000),
+            status="error",
+            error=type(exc).__name__,
+        )
+        raise
+    raw, parsed = (out.get("raw"), out.get("parsed")) if _is_raw_output(out) else (None, out)
+    usage = getattr(raw, "usage_metadata", None) or {}
+    log_event(
+        "llm.call",
+        **base,
+        latency_ms=round((time.perf_counter() - started) * 1000),
+        status="ok",
+        input_tokens=usage.get("input_tokens"),
+        output_tokens=usage.get("output_tokens"),
+        total_tokens=usage.get("total_tokens"),
+    )
+    return parsed
+
+
+def _is_raw_output(out: Any) -> bool:
+    """`include_raw=True` 결과({raw, parsed, parsing_error})인지."""
+    return isinstance(out, dict) and "raw" in out and "parsed" in out

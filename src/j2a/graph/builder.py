@@ -113,9 +113,15 @@ def notice_node(state: J2AState) -> dict:
 def route_after_validation(
     state: J2AState,
 ) -> Literal["converter", "failure_report", "review_prepare", "__end__"]:
-    """검증 결과로 다음 노드를 고른다 (판정은 코드로). 통과한 pr만 Human Review로 간다."""
+    """검증 결과로 다음 노드를 고른다 (판정은 코드로). 통과한 pr만 Human Review로 간다.
+
+    UI 변환 탭에서 시작한 PR은 사람이 본 yml을 그대로 승인 화면에 올려야 하므로(3.2절),
+    다시 검증에 실패하면 다시 변환하지 않고 실패 보고서로 끝낸다.
+    """
     if not state.get("validation_errors"):
         return "review_prepare" if state.get("intent") == "pr" else END
+    if state.get("pr_from_conversion"):
+        return "failure_report"
     if state.get("attempts", 0) < MAX_ATTEMPTS:
         return "converter"
     return "failure_report"
@@ -223,6 +229,7 @@ def initial_state(
         "edited_paths": [],
         "review_notice": None,
         "pr_status": None,
+        "pr_from_conversion": False,
     }
 
 
@@ -323,7 +330,7 @@ def run_pr_from_conversion(
 
     사람이 화면에서 본 결과를 그대로 쓰려고 다시 변환하지 않는다. Jenkinsfile, SL 파일,
     변환 결과, Converter 대화 이력, 시도 횟수를 가져와 Validator부터 진행한다. 다시 검증해
-    실패하면 일반 변환처럼 Converter가 남은 횟수 안에서 고친다. 통과하면 Human Review에서 멈춘다.
+    실패하면 다시 변환하지 않고 실패 보고서로 끝낸다(3.2절). 통과하면 Human Review에서 멈춘다.
     graph는 checkpointer를 붙여 만든 것이어야 한다.
     """
     state = initial_state(
@@ -339,6 +346,7 @@ def run_pr_from_conversion(
         result=conversion.get("result"),
         converter_messages=list(conversion.get("converter_messages") or []),
         attempts=conversion.get("attempts", 0),
+        pr_from_conversion=True,
     )
     return _invoke(graph, state)
 

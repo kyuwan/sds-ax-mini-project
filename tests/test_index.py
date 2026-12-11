@@ -6,8 +6,8 @@ import pytest
 from langchain_core.embeddings import DeterministicFakeEmbedding
 
 from j2a.rag.allowlist import ALLOWLIST_PATH, AllowlistError, guide_hashes, load_allowlist
-from j2a.rag.index import build_index, load_chunks, open_index, run_index
-from j2a.rag.manifest import IndexOutdated, ensure_index_current, read_manifest
+from j2a.rag.index import EmbeddingFailed, build_index, load_chunks, open_index, run_index
+from j2a.rag.manifest import ensure_index_current, read_manifest
 
 ROOT = Path(__file__).parent.parent
 
@@ -111,6 +111,7 @@ def test_broken_table_keeps_allowlist_and_skips_embedding(workspace):
     embeddings = CountingEmbeddings(size=8)
     run_index(embeddings, str(persist))
     before = ALLOWLIST_PATH.read_bytes()
+    manifest = read_manifest(persist)
     calls = embeddings.calls
     _break_table()
 
@@ -118,17 +119,22 @@ def test_broken_table_keeps_allowlist_and_skips_embedding(workspace):
         run_index(embeddings, str(persist))
 
     assert ALLOWLIST_PATH.read_bytes() == before
-    assert read_manifest(persist) is None
+    assert read_manifest(persist) == manifest  # 기존 매니페스트 유지 (3.5절)
+    assert open_index(embeddings, str(persist))._collection.count() == 18
     assert embeddings.calls == calls  # 임베딩 전에 실패
 
 
-def test_embedding_failure_removes_manifest(workspace, embeddings):
+def test_embedding_failure_keeps_existing_index(workspace, embeddings):
+    """임베딩이 실패하면 기존 색인·allowlist·매니페스트를 그대로 둔다 (3.5절)."""
     persist = workspace / "chroma"
     run_index(embeddings, str(persist))
+    manifest = read_manifest(persist)
+    allowlist = ALLOWLIST_PATH.read_bytes()
 
-    with pytest.raises(RuntimeError, match="임베딩 실패"):
+    with pytest.raises(EmbeddingFailed, match="임베딩 실패"):
         run_index(FailingEmbeddings(size=1024), str(persist))
 
-    assert read_manifest(persist) is None
-    with pytest.raises(IndexOutdated, match="색인이 없습니다"):
-        ensure_index_current(persist)
+    assert read_manifest(persist) == manifest
+    assert ALLOWLIST_PATH.read_bytes() == allowlist
+    assert open_index(embeddings, str(persist))._collection.count() == 18
+    ensure_index_current(persist)

@@ -311,7 +311,12 @@ def apply_decision(state: J2AState, view: dict[str, Any], raw: Any) -> Command:
         return _again(
             f"`{view['path']}`에 기존 파일이 있습니다. 덮어쓰기를 확인해야 승인할 수 있습니다."
         )
-    log_event("review.decision", decision="approve", reviewer=reviewer)
+    log_event(
+        "review.decision",
+        decision="approve",
+        reviewer=reviewer,
+        approved_yaml_sha256=view["yaml_sha256"],
+    )
     return Command(
         goto="pr_publisher",
         update={
