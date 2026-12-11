@@ -5,7 +5,7 @@ Jenkinsfile을 GitHub Actions 워크플로로 변환하고, 사람의 승인을 
 - 서비스 명세: [SERVICE.md](SERVICE.md)
 - 개발 규칙과 코드 구조: [CLAUDE.md](CLAUDE.md)
 
-> 현재 상태: 2단계까지 구현했고, 3단계는 `j2a pr`·`j2a resume`, UI 변환 탭의 PR 만들기와 승인 대기 탭까지 만들었습니다. `j2a eval`은 구현 전입니다.
+> 현재 상태: 3단계(GitHub MCP·휴먼 인 더 루프·PR)까지 구현했습니다. 4단계 `j2a eval`은 구현 전입니다.
 
 ## 준비
 
