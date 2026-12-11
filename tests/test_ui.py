@@ -473,3 +473,79 @@ def test_conversion_is_saved_and_shown_in_history(ui_env, isolated_history):
 def test_history_tab_empty(ui_env):
     at = start()
     assert any("변환 기록이 없습니다" in i.value for i in at.info)
+
+
+# --- LLM으로 생성 (T41a) ------------------------------------------------------
+
+
+@pytest.fixture
+def gen_model(monkeypatch):
+    """생성 LLM을 가짜로 바꾼다. 돌려줄 Jenkinsfile을 넣는 함수를 돌려준다."""
+    from fakes import FakeGuardModel
+
+    import j2a.sample_gen as sample_gen_mod
+
+    holder = {}
+
+    def use(text: str, notes: str = "빌드와 테스트를 넣었습니다."):
+        model = FakeGuardModel(sample_gen_mod.GeneratedJenkinsfile(jenkinsfile=text, notes=notes))
+        monkeypatch.setattr(sample_gen_mod, "get_chat_model", lambda: model)
+        holder["model"] = model
+        return model
+
+    return use
+
+
+def open_generate(at: AppTest) -> AppTest:
+    return at.radio(key="jenkinsfile_mode").set_value("LLM으로 생성").run()
+
+
+def test_generate_mode_shows_description_options_and_request(ui_env):
+    at = start()
+    assert at.radio(key="jenkinsfile_mode").options == ["붙여넣기", "업로드", "LLM으로 생성"]
+    at = open_generate(at)
+    assert not at.exception
+    assert "모의 프로젝트" in at.info[0].value and "테스트용 Jenkinsfile" in at.info[0].value
+    pills = at.button_group(key="gen_features")
+    assert len(pills.options) == 10
+    assert at.text_area(key="gen_request")
+    assert at.text_area(key="gen_text").value in ("", None)
+
+
+def test_generate_fills_editor_and_convert_uses_it(ui_env, gen_model):
+    model = gen_model(JENKINSFILE_MIN)
+    converter = ui_env([[]])
+    at = open_generate(start())
+    at.button_group(key="gen_features").set_value(["when_branch", "docker"])
+    at.text_area(key="gen_request").input(f"stage는 2개, 토큰 {FAKE_TOKEN}")
+    at = at.button(key="gen_button").click().run()
+
+    assert not at.exception
+    assert at.text_area(key="gen_text").value.strip() == JENKINSFILE_MIN.strip()
+    human = model.seen[0][1].content
+    assert "when 블록" in human and "Docker 이미지" in human and "stage는 2개" in human
+    assert FAKE_TOKEN not in human  # 추가 요청은 마스킹한 뒤 LLM에 보낸다
+    # 고른 항목이 결과에 없으면 경고만 한다
+    assert any("Docker 빌드·push" in w.value for w in at.warning)
+
+    at = at.button(key="convert_button").click().run()
+    assert not at.exception
+    assert "pipeline" in converter.seen[0][-1].content  # Converter가 생성 결과를 받았다
+    assert at.session_state["convert"]["source_name"] == "LLM 생성"
+
+
+def test_generate_bad_shape_shows_error_and_keeps_editor(ui_env, gen_model):
+    gen_model("죄송하지만 시를 써 드릴게요.")
+    at = open_generate(start())
+    at = at.button(key="gen_button").click().run()
+    assert not at.exception
+    assert "Jenkinsfile 형태가 아닙니다" in at.error[0].value
+    assert at.text_area(key="gen_text").value in ("", None)
+
+
+def test_generated_secret_is_masked_on_screen(ui_env, gen_model):
+    gen_model(JENKINSFILE_MIN.replace("make build", f"make build TOKEN={FAKE_TOKEN}"))
+    at = open_generate(start())
+    at = at.button(key="gen_button").click().run()
+    assert FAKE_TOKEN not in at.text_area(key="gen_text").value
+    assert FAKE_TOKEN not in all_text(at)

@@ -39,6 +39,7 @@ from j2a.rag.allowlist import AllowlistError
 from j2a.rag.index import run_index
 from j2a.rag.lock import IndexBusy, index_running
 from j2a.rag.manifest import IndexOutdated, ensure_index_current, read_manifest
+from j2a.sample_gen import FEATURES, MAX_REQUEST_CHARS, GenerationError, generate_jenkinsfile
 from j2a.shared_lib import SharedLibError, load_shared_lib_zip
 from j2a.tools.github_mcp import check_tool_names
 from j2a.tools.guide_search import GuideIndexMissing
@@ -47,6 +48,9 @@ from j2a.yaml_lines import annotate
 DEFAULT_NAME = "ci"
 PASTE = "붙여넣기"
 UPLOAD = "업로드"
+GENERATE = "LLM으로 생성"
+GENERATED_SOURCE = "LLM 생성"  # 변환 기록의 입력 이름
+FEATURE_LABELS = {f.id: f.label for f in FEATURES}
 PANEL_HEIGHT = 560  # 원본 Jenkinsfile·워크플로 yml 패널 높이(px). 넘치면 안에서 스크롤
 YAML_TABLE_CSS = """
 <style>
@@ -247,12 +251,74 @@ def report_body(report: str) -> str:
     return report
 
 
-def jenkinsfile_input() -> tuple[str, str]:
-    """Jenkinsfile 붙여넣기·업로드 입력. (텍스트, 입력 이름)."""
+def generate_input(settings) -> str:
+    """LLM으로 테스트용 Jenkinsfile을 만드는 입력 (SERVICE.md 3.5절). 편집 칸의 텍스트를 돌려준다.
+
+    생성 로직은 `sample_gen.generate_jenkinsfile`에 있고, 여기서는 화면만 배치한다.
+    """
+    st.info(
+        "이 사이트는 모의 프로젝트입니다. 이 기능은 변환을 시험할 **테스트용 Jenkinsfile**을 "
+        "손쉽게 만들기 위한 것이며, 실제 파이프라인이 아닙니다. 항목을 고르고 추가 요청을 적은 뒤 "
+        "[생성]을 누르면 LLM이 Jenkinsfile을 만들어 아래 편집 칸에 넣습니다.",
+        icon=":material/science:",
+    )
+    features = st.pills(
+        "포함할 항목 (여러 개 선택)",
+        list(FEATURE_LABELS),
+        format_func=FEATURE_LABELS.get,
+        selection_mode="multi",
+        key="gen_features",
+    )
+    request = st.text_area(
+        "추가 요청 (선택)",
+        height=80,
+        max_chars=MAX_REQUEST_CHARS,
+        key="gen_request",
+        placeholder="예: Gradle로, stage는 5개 정도, 실패하면 메신저 알림",
+    )
+    if st.button("생성", icon=":material/auto_awesome:", key="gen_button"):
+        log_event("ui.generate", features=features, request_chars=len(request))
+        try:
+            prepare(settings, "bedrock")
+            with st.spinner("Jenkinsfile을 만드는 중입니다…"):
+                result = generate_jenkinsfile(features, request)
+        except (StopRequest, GenerationError) as exc:
+            st.error(mask(str(exc)))
+        else:
+            # 편집 칸(아래 위젯)을 만들기 전이므로 값을 바로 넣을 수 있다
+            st.session_state["gen_text"] = result.jenkinsfile
+            st.session_state["gen_meta"] = {
+                "features": list(features),
+                "notes": result.notes,
+                "missing": result.missing,
+            }
+    meta = st.session_state.get("gen_meta")
+    text = st.text_area(
+        "생성 결과 (고쳐서 써도 됩니다)",
+        height=260,
+        key="gen_text",
+        placeholder="[생성]을 누르면 여기에 Jenkinsfile이 들어갑니다.",
+    )
+    if meta is not None:
+        if meta["notes"]:
+            st.caption(meta["notes"])
+        found = [FEATURE_LABELS[f] for f in meta["features"]]
+        found = [label for label in found if label not in meta["missing"]]
+        if found:
+            st.caption("고른 항목 확인: " + ", ".join(found))
+        if meta["missing"]:
+            st.warning("생성 결과에서 찾지 못한 항목: " + ", ".join(meta["missing"]))
+        if "shared_lib" in meta["features"]:
+            st.caption("Shared Library zip 없이 변환하면 그 호출은 TODO로 남습니다.")
+    return text
+
+
+def jenkinsfile_input(settings) -> tuple[str, str]:
+    """Jenkinsfile 붙여넣기·업로드·LLM 생성 입력. (텍스트, 입력 이름)."""
     st.markdown("**① Jenkinsfile**")
     mode = st.radio(
         "입력 방식",
-        [PASTE, UPLOAD],
+        [PASTE, UPLOAD, GENERATE],
         horizontal=True,
         key="jenkinsfile_mode",
         label_visibility="collapsed",
@@ -261,6 +327,8 @@ def jenkinsfile_input() -> tuple[str, str]:
         uploaded = st.file_uploader("Jenkinsfile 업로드", key="jenkinsfile_upload")
         text = uploaded.getvalue().decode("utf-8") if uploaded is not None else ""
         return text, uploaded.name if uploaded is not None else UPLOAD
+    if mode == GENERATE:
+        return generate_input(settings), GENERATED_SOURCE
     text = st.text_area(
         "Jenkinsfile 붙여 넣기",
         height=220,
@@ -273,12 +341,13 @@ def jenkinsfile_input() -> tuple[str, str]:
 
 def convert_tab(settings) -> None:
     st.caption(
-        "Jenkinsfile을 붙여 넣거나 올리면 GitHub Actions 워크플로로 바꾸고, "
-        "yml 줄마다 근거를 표시합니다. 통과한 결과는 사람이 승인한 뒤 PR로 만들 수 있습니다."
+        "Jenkinsfile을 붙여 넣거나 올리면(테스트용은 LLM으로 생성) "
+        "GitHub Actions 워크플로로 바꾸고, yml 줄마다 근거를 표시합니다. "
+        "통과한 결과는 사람이 승인한 뒤 PR로 만들 수 있습니다."
     )
     source_col, option_col = st.columns([3, 2])
     with source_col, st.container(border=True):
-        text, source_name = jenkinsfile_input()
+        text, source_name = jenkinsfile_input(settings)
     with option_col, st.container(border=True):
         st.markdown("**② 실행**")
         clicked = st.button("변환", type="primary", key="convert_button", width="stretch")
@@ -292,7 +361,7 @@ def convert_tab(settings) -> None:
             st.caption("없으면 Shared Library 호출은 TODO로 남깁니다.")
     if clicked:
         if not text.strip():
-            st.warning("Jenkinsfile을 붙여 넣거나 올리세요.")
+            st.warning("Jenkinsfile을 붙여 넣거나 올리거나 생성하세요.")
         else:
             log_event("ui.convert", chars=len(text), lib=lib is not None)
             try:
