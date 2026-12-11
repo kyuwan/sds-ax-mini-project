@@ -121,6 +121,10 @@ SERVICE.md 13절을 작업 단위로 나눈 목록입니다. 한 번에 하나�
   - 개발 샘플 재측정(2026-12-11): 0/8 → 2/8, 마지막 시도 오류 92 → 79건. 실행마다 편차가 큼
   - 평가 재실행(2026-12-11, 축소한 conversion 5건, `eval/results/eval-20261211T041312Z.json`): 4/5. 같은 5건이 T48에서는 0/5
     - 남은 실패 conv-004: `cron('H 3 * * 1-5')`의 `H`를 0으로 바꾼 값을 검사기가 근거로 인정하지 못함(가이드 9절 cron 행). timeout 단위처럼 계산 값 인정이 필요
+  - 계산 값 규칙을 가이드로 옮김(2026-12-11): 가이드 18절 "값 변환 규칙" 표(timeout 단위, cron KST→UTC)를 검사기가 읽음(`value_rules.py`). 검사기의 timeout·cron 전용 코드는 지움
+    - cron은 KST 시각을 UTC로 바꾸기로 함(사용자 결정). 모델이 시각을 바꾸기도 하고 안 바꾸기도 하던 문제(가이드 문구가 애매)
+    - 가이드 정리: 1절에 TODO 부분·step 이름·Shared Library 규칙, 9절을 주제별 표(실행 환경, stage와 명령, 파라미터와 트리거, options, 조건, 산출물, post, 승인과 연동)로 나눔. 재색인 chunk 18개, RAG recall@3 0.91(20/22, 18절 샘플 추가)
+    - conversion 재평가(`eval/results/eval-20261211T044302Z.json`): 4/5. conv-004는 2/2로 통과. conv-001은 0/2(`post { always { junit } }`의 `if: always()`에 Jenkinsfile 줄만 인용). 같은 구조의 별도 Jenkinsfile로 변환하면 원본 줄과 가이드 줄을 함께 인용해 통과하므로 실행마다 생기는 편차로 봄
   - 값 변환을 검사기가 확인하지 못함: `timeout(time: 1, unit: 'HOURS')` → `60`, 메시지 안의 Jenkins 변수를 17절대로 바꾼 값
   - 여러 줄에 걸친 조건(`when { anyOf { branch ... } }`)의 근거 인용
   - 원본 줄과 가이드 줄 중 하나만 인용(`if: always()`, `with.status`), 원본에 없는 step `name`

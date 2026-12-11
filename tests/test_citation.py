@@ -26,7 +26,7 @@ YML = """\
 name: ci
 on:
   schedule:
-    - cron: '0 2 * * *'
+    - cron: '0 17 * * *'
 jobs:
   build:
     runs-on: [self-hosted, linux, x64, standard]
@@ -70,7 +70,7 @@ def test_valid_citations_pass():
         (*RUNS_ON, RUNS_ON_SRC),
         ("jobs.build.steps[1].run", "make build", "Jenkinsfile:6"),
         ("jobs.build.steps[0].uses", "actions/checkout@v4", f"{GUIDE}:{_line_of('checkout@v4')}"),
-        ("on.schedule[0].cron", "0 2 * * *", f"{GUIDE}:{_line_of("cron('H 2 * * *')")}"),
+        ("on.schedule[0].cron", "0 17 * * *", f"{GUIDE}:{_line_of("cron('H 2 * * *')")}"),
     )
     assert errors == []
 
@@ -201,7 +201,7 @@ def test_on_key_stays_string():
 def test_resolve_path_zero_based():
     doc = load_workflow(YML)
     assert resolve_path(doc, "jobs.build.steps[0].uses") == (True, "actions/checkout@v4")
-    assert resolve_path(doc, "on.schedule[0].cron") == (True, "0 2 * * *")
+    assert resolve_path(doc, "on.schedule[0].cron") == (True, "0 17 * * *")
     assert resolve_path(doc, "jobs.build.steps[4]") == (False, None)
 
 

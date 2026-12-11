@@ -57,6 +57,7 @@ src/j2a/
   logging_setup.py   # JSON 구조화 로그 (logs/), 마스킹 필터 적용
   middleware.py      # MaskingMiddleware, LoggingMiddleware (masking.py를 공유)
   citation.py        # 출처 인용 검사기
+  value_rules.py     # 가이드 18절 값 변환 규칙 표 읽기와 계산(단위, cron KST→UTC)
   shared_lib.py      # --lib 디렉터리(UI는 zip)에서 vars/·src/ .groovy 읽기
   yaml_lines.py      # yml 경로 → 줄 번호 (UI 줄별 출처 표시)
   history.py         # 변환 기록 저장·목록 (history/, 마스킹, 최근 100개)

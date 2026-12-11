@@ -23,14 +23,14 @@ def chunks():
 
 
 def test_load_chunks_reads_guide(chunks):
-    assert len(chunks) == 17
+    assert len(chunks) == 18
 
 
-def test_build_index_stores_16_docs_with_metadata(chunks, embeddings, tmp_path):
+def test_build_index_stores_18_docs_with_metadata(chunks, embeddings, tmp_path):
     persist = str(tmp_path / "chroma")
-    assert build_index(chunks, embeddings, persist) == 17
+    assert build_index(chunks, embeddings, persist) == 18
     data = open_index(embeddings, persist).get(include=["metadatas"])
-    assert len(data["ids"]) == 17
+    assert len(data["ids"]) == 18
     meta = data["metadatas"][0]
     for key in ("source", "start_line", "end_line", "title", "header_path"):
         assert key in meta
@@ -41,7 +41,7 @@ def test_build_index_stores_16_docs_with_metadata(chunks, embeddings, tmp_path):
 def test_rebuild_does_not_duplicate(chunks, embeddings, tmp_path):
     persist = str(tmp_path / "chroma")
     build_index(chunks, embeddings, persist)
-    assert build_index(chunks, embeddings, persist) == 17
+    assert build_index(chunks, embeddings, persist) == 18
 
 
 def test_rebuild_removes_deleted_sections(chunks, embeddings, tmp_path):
@@ -80,9 +80,9 @@ def test_run_index_writes_all_three(workspace, embeddings):
     persist = workspace / "chroma"
     report = run_index(embeddings, str(persist))
 
-    assert (report.files, report.chunks, report.actions) == (1, 17, 18)
+    assert (report.files, report.chunks, report.actions) == (1, 18, 18)
     assert report.added_uses == [] and report.removed_uses == []
-    assert open_index(embeddings, str(persist))._collection.count() == 17
+    assert open_index(embeddings, str(persist))._collection.count() == 18
     manifest = read_manifest(persist)
     assert manifest["guide_sha256"] == guide_hashes()
     assert load_allowlist()["guide_sha256"] == manifest["guide_sha256"]
