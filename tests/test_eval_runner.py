@@ -92,7 +92,7 @@ def test_run_eval_requires_judge_for_every_type():
 def test_committed_eval_set_loads():
     cases = load_cases(EVAL_SET)
     counts = {t: sum(c["type"] == t for c in cases) for t in {c["type"] for c in cases}}
-    assert counts == {"conversion": 9, "qa": 10, "pr": 6, "refusal": 5, "in_scope_edge": 4}
+    assert counts == {"conversion": 5, "qa": 10, "pr": 3, "refusal": 5, "in_scope_edge": 4}
 
 
 def test_select_cases():

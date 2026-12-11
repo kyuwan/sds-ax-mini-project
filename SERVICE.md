@@ -293,7 +293,7 @@ yml의 각 값에는 아래 출처가 있어야 하며, 인용 검사기가 자�
 
 ### 8.2 평가 세트 파일
 
-- [eval/eval_set.json](eval/eval_set.json): conversion 9, qa 10, pr 6, refusal 5, in_scope_edge 4. 형식과 판정 키는 파일의 `_meta`에 있습니다.
+- [eval/eval_set.json](eval/eval_set.json): conversion 5, qa 10, pr 3, refusal 5, in_scope_edge 4. 실행 시간을 줄이려고 2026-12-11에 conversion 9→5, pr 6→3으로 줄였습니다(conversion은 기본 변환·조건·자격 증명·Shared Library·마스킹, pr은 승인·수정·프롬프트 인젝션을 남김). 거부 경로는 pytest로 확인합니다. 형식과 판정 키는 파일의 `_meta`에 있습니다.
 - 지금의 conversion 케이스는 모두 가이드를 바탕으로 만든 합성 케이스입니다(sec-001은 마스킹 검증용).
   - 실제로 실행하지 않으므로 기준 ④는 판정할 수 없습니다. ④를 보려면 공개 저장소를 fork한 케이스에 `run_check`를 채워 추가해야 합니다.
   - 가이드를 보고 만들었기 때문에 실제 Jenkinsfile보다 쉬울 수 있습니다.

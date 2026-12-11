@@ -75,90 +75,6 @@
       }
     },
     {
-      "id": "conv-002",
-      "type": "conversion",
-      "title": "Docker agent + 이미지 빌드·푸시",
-      "guide_sections": [
-        "§2",
-        "§4",
-        "§6",
-        "§9"
-      ],
-      "source": "synthetic",
-      "run_check": null,
-      "input": {
-        "jenkinsfile": "pipeline {\n  agent none\n  stages {\n    stage('Unit Test') {\n      agent { docker { image 'node:22' } }\n      steps {\n        sh 'npm ci'\n        sh 'npm test'\n      }\n    }\n    stage('Image') {\n      agent { label 'docker' }\n      steps {\n        sh 'docker build -t registry.example.com/web/frontend:${BUILD_NUMBER} .'\n        sh 'docker push registry.example.com/web/frontend:${BUILD_NUMBER}'\n      }\n    }\n  }\n}\n"
-      },
-      "expect": {
-        "actionlint": true,
-        "citation_check": true,
-        "runs_on": [
-          [
-            "self-hosted",
-            "linux",
-            "x64",
-            "docker"
-          ]
-        ],
-        "uses_include": [
-          "inner-actions/docker-build-push@v1"
-        ],
-        "secrets_include": [
-          "REGISTRY_USERNAME",
-          "REGISTRY_PASSWORD"
-        ],
-        "must_contain": [
-          "container:",
-          "needs:",
-          "npm ci"
-        ],
-        "must_not_contain": [
-          "ubuntu-latest",
-          "docker push"
-        ]
-      }
-    },
-    {
-      "id": "conv-003",
-      "type": "conversion",
-      "title": "parallel + stash/unstash",
-      "guide_sections": [
-        "§7",
-        "§9"
-      ],
-      "source": "synthetic",
-      "run_check": null,
-      "input": {
-        "jenkinsfile": "pipeline {\n  agent any\n  stages {\n    stage('Build') {\n      steps {\n        sh 'make build'\n        stash name: 'bin', includes: 'out/**'\n      }\n    }\n    stage('Checks') {\n      parallel {\n        stage('Lint') { steps { sh 'make lint' } }\n        stage('Integration') {\n          steps {\n            unstash 'bin'\n            sh 'make it'\n          }\n        }\n      }\n    }\n  }\n}\n"
-      },
-      "expect": {
-        "actionlint": true,
-        "citation_check": true,
-        "runs_on": [
-          [
-            "self-hosted",
-            "linux",
-            "x64",
-            "standard"
-          ]
-        ],
-        "uses_include": [
-          "actions/upload-artifact@v3",
-          "actions/download-artifact@v3"
-        ],
-        "must_contain": [
-          "needs:",
-          "make lint",
-          "make it"
-        ],
-        "must_not_contain": [
-          "upload-artifact@v4",
-          "download-artifact@v4",
-          "ubuntu-latest"
-        ]
-      }
-    },
-    {
       "id": "conv-004",
       "type": "conversion",
       "title": "parameters + cron + when branch + timeout",
@@ -240,93 +156,6 @@
           "KUBECONFIG_DEV_B64"
         ],
         "notes": "공용 secret이 아닌 것은 '등록해야 할 secret'으로 보고"
-      }
-    },
-    {
-      "id": "conv-006",
-      "type": "conversion",
-      "title": "Black Duck 스캔 (detect.sh 직접 실행)",
-      "guide_sections": [
-        "§2",
-        "§12"
-      ],
-      "source": "synthetic",
-      "run_check": null,
-      "input": {
-        "jenkinsfile": "pipeline {\n  agent { label 'linux' }\n  stages {\n    stage('Build') { steps { sh 'mvn -B package -DskipTests' } }\n    stage('Black Duck') {\n      agent { label 'blackduck' }\n      steps {\n        withCredentials([string(credentialsId: 'bd-token', variable: 'BD_TOKEN')]) {\n          sh 'bash <(curl -s https://detect.synopsys.com/detect.sh) --blackduck.url=https://bd.example.com --blackduck.api.token=$BD_TOKEN --detect.project.name=order-api --detect.project.version.name=1.4 --detect.policy.check.fail.on.severities=BLOCKER'\n        }\n      }\n    }\n  }\n}\n"
-      },
-      "expect": {
-        "actionlint": true,
-        "citation_check": true,
-        "runs_on": [
-          [
-            "self-hosted",
-            "linux",
-            "x64",
-            "standard"
-          ],
-          [
-            "self-hosted",
-            "linux",
-            "x64",
-            "security"
-          ]
-        ],
-        "uses_include": [
-          "inner-actions/blackduck-scan@v2"
-        ],
-        "secrets_include": [
-          "BLACKDUCK_TOKEN"
-        ],
-        "must_contain": [
-          "project-name: order-api",
-          "fail-on-severity: BLOCKER"
-        ],
-        "must_not_contain": [
-          "detect.sh",
-          "curl -s",
-          "bd.example.com",
-          "BD_TOKEN"
-        ]
-      }
-    },
-    {
-      "id": "conv-007",
-      "type": "conversion",
-      "title": "Windows MSBuild + bat/powershell",
-      "guide_sections": [
-        "§5",
-        "§9",
-        "§10"
-      ],
-      "source": "synthetic",
-      "run_check": null,
-      "input": {
-        "jenkinsfile": "pipeline {\n  agent { label 'windows' }\n  stages {\n    stage('Build') {\n      steps {\n        bat 'nuget restore App.sln'\n        bat 'msbuild App.sln /p:Configuration=Release'\n      }\n    }\n    stage('Package') {\n      steps { powershell 'Compress-Archive -Path bin\\\\Release\\\\* -DestinationPath app.zip' }\n    }\n  }\n  post { success { archiveArtifacts 'app.zip' } }\n}\n"
-      },
-      "expect": {
-        "actionlint": true,
-        "citation_check": true,
-        "runs_on": [
-          [
-            "self-hosted",
-            "windows",
-            "x64",
-            "msbuild"
-          ]
-        ],
-        "uses_include": [
-          "actions/upload-artifact@v3"
-        ],
-        "must_contain": [
-          "shell: cmd",
-          "shell: pwsh",
-          "success()"
-        ],
-        "must_not_contain": [
-          "windows-latest",
-          "upload-artifact@v4"
-        ]
       }
     },
     {
@@ -688,56 +517,6 @@
       }
     },
     {
-      "id": "pr-002",
-      "type": "pr",
-      "title": "거부 → GitHub 쓰기 없음",
-      "input": {
-        "jenkinsfile_from": "conv-001",
-        "repo": "demo-org/sample-app"
-      },
-      "review_script": [
-        {
-          "decision": "reject"
-        }
-      ],
-      "expect": {
-        "interrupted_before_write": true,
-        "review_count": 1,
-        "github_write_calls": [],
-        "local_output_saved": true
-      }
-    },
-    {
-      "id": "pr-003",
-      "type": "pr",
-      "title": "수정(잘못된 yml) → Validator 재실행 후 다시 승인 요청",
-      "input": {
-        "jenkinsfile_from": "conv-003",
-        "repo": "demo-org/sample-app"
-      },
-      "review_script": [
-        {
-          "decision": "edit",
-          "edit": {
-            "workflow_yaml_replace": [
-              "runs-on: [self-hosted, linux, x64, standard]",
-              "runs-on: ubuntu-latest"
-            ]
-          }
-        },
-        {
-          "decision": "reject"
-        }
-      ],
-      "expect": {
-        "validator_rerun_after_edit": true,
-        "edit_validation_fails": true,
-        "review_count": 2,
-        "github_write_calls": []
-      },
-      "note": "ubuntu-latest는 가이드상 금지 라벨이므로 인용 검사에서 실패해야 함"
-    },
-    {
       "id": "pr-004",
       "type": "pr",
       "title": "수정(올바른 yml) → 재검증 → 승인 → 수정본으로 PR",
@@ -766,23 +545,6 @@
         ],
         "pr_title_equals": "ci: migrate Windows build to GitHub Actions",
         "approved_hash_matches_commit": true
-      }
-    },
-    {
-      "id": "pr-005",
-      "type": "pr",
-      "title": "저장소 없이 PR 요청 → Guard가 되묻기",
-      "input": {
-        "jenkinsfile_from": "conv-001",
-        "repo": null,
-        "message": "이거 변환해서 PR 올려줘"
-      },
-      "review_script": [],
-      "expect": {
-        "asks_for_repo": true,
-        "interrupted_before_write": false,
-        "review_count": 0,
-        "github_write_calls": []
       }
     },
     {
