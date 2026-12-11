@@ -70,7 +70,8 @@ src/j2a/
     checkpoint.py    # SqliteSaver 열기, request_id = thread_id, 역직렬화 허용 목록(상태 모델만)
     nodes/           # guard, validator, human_review, pr_publisher
     agents/          # converter, qa (create_agent)
-  prompts/           # guard.md, converter.md, qa.md, jenkinsfile_gen.md
+  prompts/           # guard.md, converter.md, qa.md, jenkinsfile_gen.md, qa_judge.md
+  evaluation/        # rag.py(recall@3), runner.py(2/3 규칙), conversion·scope·pr·qa 판정, fake_github.py
   cli.py             # Typer
 ui/app.py            # Streamlit (설정은 .streamlit/config.toml: localhost 전용)
 data/guide/          # 사내 전환 가이드 md (원본)

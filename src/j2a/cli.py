@@ -484,3 +484,116 @@ def resume(
             leave_waiting(state)
             raise typer.Exit(code=1) from exc
     finish_pr(state, f"resume {request_id.strip()[:8]}", output)
+
+
+EVAL_RESULTS_DIR = Path("eval/results")
+
+
+def _save_eval_result(prefix: str, data: dict) -> Path:
+    """평가 결과를 `eval/results/<prefix>-<UTC 시각>.json`에 마스킹해서 저장한다."""
+    import json
+    from datetime import UTC, datetime
+
+    EVAL_RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    path = EVAL_RESULTS_DIR / f"{prefix}-{stamp}.json"
+    path.write_text(mask(json.dumps(data, ensure_ascii=False, indent=2)), encoding="utf-8")
+    return path
+
+
+@app.command("eval")
+def eval_(
+    rag: Annotated[
+        bool, typer.Option("--rag", help="RAG recall@3만 측정합니다 (eval/rag_samples.json)")
+    ] = False,
+    types: Annotated[
+        list[str] | None, typer.Option("--type", help="이 유형만 평가합니다 (여러 번 지정 가능)")
+    ] = None,
+    ids: Annotated[
+        list[str] | None, typer.Option("--id", help="이 케이스만 평가합니다 (여러 번 지정 가능)")
+    ] = None,
+    runs: Annotated[
+        int, typer.Option("--runs", min=1, max=3, help="케이스당 최대 실행 횟수 (기본 3)")
+    ] = 3,
+) -> None:
+    """평가를 실행합니다 (SERVICE.md 8절). `--rag`는 가이드 검색 recall@3을 잽니다 (5.2절)."""
+    settings = load_settings()
+    setup_logging(settings)
+    if rag:
+        _eval_rag(settings)
+    else:
+        _eval_cases(settings, types or [], ids or [], runs)
+
+
+def _eval_cases(settings, types: list[str], ids: list[str], runs: int) -> None:
+    import math
+
+    from j2a.evaluation.judges import REQUIRES, build_judges
+    from j2a.evaluation.runner import EvalSetError, load_cases, run_eval, select_cases
+    from j2a.logging_setup import LOG_DIR
+
+    try:
+        cases = select_cases(load_cases(), types, ids)
+        unsupported = sorted({c["type"] for c in cases} - set(REQUIRES))
+        if unsupported:
+            raise EvalSetError(f"아직 판정하지 않는 유형: {unsupported}. --type으로 빼세요.")
+        ensure_index_current(settings.chroma_persist_dir)
+        for t in {c["type"] for c in cases}:
+            settings.require(*REQUIRES[t])
+    except (EvalSetError, IndexOutdated, ConfigError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    need = math.ceil(runs * 2 / 3)
+    typer.echo(f"케이스 {len(cases)}개, 케이스당 최대 {runs}회 실행, {need}회 이상 통과하면 성공")
+
+    def on_case(r) -> None:
+        mark = "통과" if r.passed else "실패"
+        typer.echo(f"{mark} {r.id} ({r.type}) {r.run_passes}/{len(r.runs)}")
+        for i, o in enumerate(r.runs, 1):
+            for reason in o.reasons:
+                typer.echo(mask(f"    {i}회: {reason}"))
+
+    judges = build_judges({c["type"] for c in cases}, LOG_DIR, load_cases())
+    report = run_eval(cases, judges, runs=runs, need=need, on_case=on_case)
+    path = _save_eval_result("eval", report.to_dict())
+    log_event("eval.done", by_type=report.by_type())
+    typer.echo("")
+    typer.echo(report.table())
+    typer.echo(f"저장: {path}")
+
+
+def _eval_rag(settings) -> None:
+    from j2a.evaluation.rag import RagSamplesError, load_rag_samples, measure_recall
+    from j2a.rag.index import open_index
+    from j2a.tools.guide_search import search_guide
+
+    try:
+        ensure_index_current(settings.chroma_persist_dir)
+        settings.require("bedrock")
+        samples, threshold = load_rag_samples()
+    except (IndexOutdated, ConfigError, RagSamplesError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    store = open_index(get_embeddings(settings), settings.chroma_persist_dir)
+    try:
+        report = measure_recall(samples, lambda q: search_guide(q, store), threshold)
+    except GuideIndexMissing as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    path = _save_eval_result("rag", report.to_dict())
+    log_event("eval.rag", recall=report.recall, hits=report.hits, total=len(report.cases))
+    verdict = "통과" if report.passed else "미달"
+    typer.echo(
+        f"RAG recall@{report.k}: {report.recall:.2f} ({report.hits}/{len(report.cases)}) "
+        f"기준 {report.threshold} → {verdict}"
+    )
+    for c in report.missed:
+        typer.echo(
+            mask(
+                f"  놓침 {c.id}: {c.question} | 기대 {','.join(c.expected)} "
+                f"| 검색 {','.join(c.found)}"
+            )
+        )
+    typer.echo(f"저장: {path}")
+    if not report.passed:
+        raise typer.Exit(code=1)
