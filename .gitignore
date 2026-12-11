@@ -21,6 +21,7 @@ history/
 checkpoints/
 *.sqlite
 eval/results/
+data/dev_samples/results/
 
 # 로컬 바이너리 (github-mcp-server, actionlint)
 bin/

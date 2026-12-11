@@ -45,7 +45,7 @@ Jenkins → GitHub Actions 전환 Agent 프로젝트입니다. 서비스 명세�
   - 패키지를 추가할 때는 `uv add`를 쓰고, 목록 밖의 패키지는 먼저 사용자에게 묻습니다.
 - 외부 바이너리: `github-mcp-server`, actionlint (경로는 `.env`)
 - CLI 명령과 사용 예시는 [README.md](README.md)에 있습니다.
-- 커밋하지 않는 것(`.gitignore`): `.env`, `.venv/`, `chroma/`, `logs/`, `history/`, `checkpoints/`, `eval/results/`, `bin/`, `ref/`
+- 커밋하지 않는 것(`.gitignore`): `.env`, `.venv/`, `chroma/`, `logs/`, `history/`, `checkpoints/`, `eval/results/`, `data/dev_samples/results/`, `bin/`, `ref/`
 
 ## 코드 구조
 
@@ -74,6 +74,7 @@ src/j2a/
   cli.py             # Typer
 ui/app.py            # Streamlit (설정은 .streamlit/config.toml: localhost 전용)
 data/guide/          # 사내 전환 가이드 md (원본)
+data/dev_samples/    # 개선 측정용 Jenkinsfile (LLM 생성 후 고정, 평가셋과 분리), results/
 eval/                # eval_set.json, rag_samples.json, results/
 tests/
 ```
