@@ -123,17 +123,34 @@ SERVICE.md 13절을 작업 단위로 나눈 목록입니다. 한 번에 하나�
 
 ## M5. 4단계: 평가
 
-- [ ] **T42 RAG recall@3 측정**: `eval/rag_samples.json` 20문항
+- [x] **T42 RAG recall@3 측정**: `eval/rag_samples.json` 21문항 (17절 질문 추가), `j2a eval --rag` → recall@3 0.95 (20/21, 2026-12-11)
   - 확인: recall@3 수치와 놓친 질문 목록 출력 (0.9 미만이면 5.2절대로 해당 섹션만 분할하는 작업을 추가)
-- [ ] **T43 평가 러너 골격**: `j2a eval`, 케이스 3회 실행·2회 통과 판정, `eval/results/<timestamp>.json` 저장
+- [x] **T43 평가 러너 골격**: `j2a eval`, 케이스 3회 실행·2회 통과 판정, `eval/results/<timestamp>.json` 저장
   - 확인: 가짜 판정 함수로 2/3 규칙 pytest, 결과 파일 생성
-- [ ] **T44 conversion 판정**: actionlint, 인용 검사, `_meta.conversion_expect_keys`의 키 전부를 코드로 판정
+- [x] **T44 conversion 판정**: actionlint, 인용 검사, `_meta.conversion_expect_keys`의 키 전부를 코드로 판정
   - 확인: 일부러 조건을 어긴 yml이 해당 키에서 실패하는 pytest
-- [ ] **T45 refusal·in_scope_edge 판정**: Guard `in_scope`와 고정 문구 포함 여부
+- [x] **T45 refusal·in_scope_edge 판정**: Guard `in_scope`와 고정 문구 포함 여부
   - 확인: 해당 유형만 골라 `j2a eval` 실행 시 유형별 통과율 출력
-- [ ] **T46 pr 판정**: mock MCP, `review_script`를 `Command(resume=...)`로 넣기, `_meta.pr_expect_keys` 판정
+- [x] **T46 pr 판정**: mock MCP, `review_script`를 `Command(resume=...)`로 넣기, `_meta.pr_expect_keys` 판정
   - 확인: pr 6건 실행, 쓰기 호출 순서 비교 결과 출력
-- [ ] **T47 qa 판정 (LLM-as-judge)**: judge 모델과 judge 프롬프트를 사용자와 정해 고정, `expected_points`와 출처 섹션 판정
+- [x] **T47 qa 판정 (LLM-as-judge)**: judge 모델과 judge 프롬프트를 사용자와 정해 고정, `expected_points`와 출처 섹션 판정
   - 확인: qa 10건 실행, 케이스별 판정과 사유 출력
-- [ ] **T48 평가 리포트와 완료**: 유형별 통과율 리포트, "현재 단계" 갱신
+- [x] **T48 평가 리포트와 완료**: 유형별 통과율 리포트, "현재 단계" 갱신
   - 확인: `uv run j2a eval` 한 번으로 5개 유형 통과율 표가 출력됨
+  - 결과 (2026-12-11, Sonnet 4.5, `eval/results/eval-20261211T024316Z.json`): 전체 22/34 (65%)
+
+    | 유형 | 통과 | 통과율 |
+    |---|---|---|
+    | conversion | 2/9 | 22% |
+    | qa | 9/10 | 90% |
+    | pr | 2/6 | 33% |
+    | refusal | 5/5 | 100% |
+    | in_scope_edge | 4/4 | 100% |
+
+  - 실패 원인
+    - conversion: 인용 검사 실패가 대부분(conv-001·002·004·005·007, sec-001). conv-002는 `inner-actions/docker-build-push@v1` 대신 `docker push`를 씀, conv-007은 `shell: pwsh` 인용 실패, conv-008은 3회 중 2회 job을 둘로 나눠 `runs-on` 라벨이 하나 더 생김
+    - pr-001·002·004: 변환이 인용 검사를 3회 통과하지 못해 승인 화면까지 가지 않음(명세대로 종료). 맨 위 `name:` 인용 실패가 많음
+    - pr-003: 사람이 `runs-on: ubuntu-latest`로 고치면 수정 검증에서 실패하기를 기대하지만, 명세(3.2절)의 수정 검증은 actionlint·`uses` allowlist·secret 이름만 보고 사람이 바꾼 값은 인용 검사에서 뺌. 케이스와 명세가 다름
+    - pr-004: 제목만 고쳤을 때 다시 검증하기를 기대하지만 명세는 yml을 고칠 때만 다시 검증함. 케이스와 명세가 다름(코드는 그대로 두기로 결정)
+    - qa-001: 답변에 금지 문자열 `detect.sh`가 나옴
+  - 개선은 T41g에서 `data/dev_samples/`로 측정하며 진행하고, 끝나면 `j2a eval`을 다시 실행해 비교

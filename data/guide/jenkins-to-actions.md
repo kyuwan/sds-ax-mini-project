@@ -437,7 +437,7 @@ Jenkinsfile에 `triggers`가 없을 때 쓰는 기본값입니다.
 
 ## 17. Jenkins 내장 변수와 환경 변수 설정
 
-Jenkinsfile에서 쓰는 Jenkins 내장 변수와 `env.X` 설정을 Actions로 바꾸는 규칙입니다.
+Jenkinsfile에서 쓰는 Jenkins 내장 변수와 `env.X` 설정을 Actions로 바꾸는 규칙입니다. 빌드 번호(`BUILD_NUMBER`), 커밋 해시(`GIT_COMMIT`), 브랜치 이름(`BRANCH_NAME`)으로 이미지 태그·버전·알림 메시지를 만들던 부분은 Actions의 `github` 컨텍스트와 기본 환경 변수로 바꿉니다.
 
 | Jenkins 변수 | Actions 식 (`if`, `with`, `env` 값) | `run` 셸 안의 변수 |
 |---|---|---|

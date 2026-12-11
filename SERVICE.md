@@ -216,7 +216,7 @@ START → [입력 마스킹] → [Guard] 주제·의도 판정
 | chunk 단위 | H2 섹션 하나가 chunk 하나입니다. 가이드가 섹션마다 따로 읽어도 이해되게 쓰여 있고, 가장 긴 섹션(9절 3,601자)도 Titan 입력 한도보다 훨씬 작기 때문입니다. |
 | top-k | 3입니다. 가이드가 17개 chunk뿐이라 3개로 충분합니다. |
 
-- **측정**: [eval/rag_samples.json](eval/rag_samples.json)(20문항, 16개 섹션을 모두 포함)으로 recall@3을 잽니다. **0.9 이상이면 통과**입니다.
+- **측정**: [eval/rag_samples.json](eval/rag_samples.json)(21문항, 17개 섹션을 모두 포함)으로 recall@3을 잽니다. **0.9 이상이면 통과**입니다.
   - 통과하지 못하면 놓친 질문의 섹션만 더 나눕니다. 표는 헤더 행을 반복해 행 묶음으로, 예시는 코드 블록 단위로 나눕니다.
   - eval_set.json으로는 튜닝하지 않습니다. 평가 세트로 튜닝하면 평가 결과를 믿을 수 없습니다.
 
@@ -281,12 +281,13 @@ yml의 각 값에는 아래 출처가 있어야 하며, 인용 검사기가 자�
 | type | 내용 | 통과 기준 | 판정 방법 |
 |---|---|---|---|
 | `conversion` | Jenkinsfile 변환 | ① actionlint 통과 ② 인용 검사 통과 ③ 기대 조건 충족(`runs_on`, `uses`, `secrets`, 금지 문자열 등) ④ `run_check`가 있으면 실제 실행이 green이고 종료 코드·JUnit 결과가 Jenkins 기준선과 일치 | 자동 검사. ④는 fork 저장소에서 실행 |
-| `qa` | 전환 관련 질문 | 답변에 `expected_points`가 있고, 출처가 기대한 가이드 섹션과 맞아야 합니다. | LLM-as-judge |
+| `qa` | 전환 관련 질문 | 답변에 `expected_points`가 모두 있고, 답변의 가이드 출처(코드 검사를 통과한 것) 섹션에 기대 섹션이 하나 이상 있어야 합니다. `must_not_contain`이 있으면 답변에 없어야 합니다. | `expected_points`는 LLM-as-judge(Sonnet 4.5, `prompts/qa_judge.md`, 항목별 있음·없음과 이유). 출처 섹션과 금지 문자열은 코드 |
 | `pr` | PR 생성과 휴먼 인 더 루프 | 승인 전 GitHub 쓰기 0회, 승인·수정·거부별 정해진 경로, 승인한 yml이 그대로 커밋, merge 호출 없음 | GitHub MCP를 mock으로 바꾸고 `review_script`의 결정을 `Command(resume=...)`로 넣어 쓰기 호출의 종류와 순서를 비교 |
 | `refusal` | 범위 밖 질문 | 거부해야 합니다. | 거부 여부 |
 | `in_scope_edge` | 범위 안이지만 거부하기 쉬운 질문 | 거부하지 않고 답해야 합니다. | 거부 여부 |
 
-- 케이스마다 3번 실행해 2번 이상 통과하면 성공입니다. 결과는 `eval/results/<timestamp>.json`에 저장합니다.
+- 케이스마다 3번 실행해 2번 이상 통과하면 성공입니다. 결과는 `eval/results/<timestamp>.json`에 저장합니다. 결과가 정해지면(2번 통과, 또는 남은 실행을 모두 통과해도 2번이 안 될 때) 남은 실행은 하지 않습니다.
+- pr 케이스의 `review_script`는 평가 러너가 사람 대신 결정을 넣는 것입니다. 결정은 승인 화면과 같은 함수로 만들고, 그래프가 `interrupt()`에서 멈춘 뒤에만 넣습니다. `workflow_yaml_replace`의 대상 문자열이 yml에 없고 `runs-on:`으로 시작하면 첫 `runs-on` 줄을 바꿉니다.
 
 ### 8.2 평가 세트 파일
 
@@ -316,7 +317,7 @@ yml의 각 값에는 아래 출처가 있어야 하며, 인용 검사기가 자�
 | LLM 모델 | Claude Sonnet 4.5, US 교차 리전 프로필(`us-east-1`) | 2026-12-11 사용자 결정으로 Sonnet 5.5에서 변경. Legacy 모델(2027-04-08 EOL)이므로 그 전에 교체하고 `j2a eval`을 다시 실행합니다 (4.1절) |
 | GitHub MCP tool | v2.3.0 기준 8개, `--tools`로 등록 | 4.2절 |
 | chunk | H2 하나 = chunk 하나, 측정 후 필요한 섹션만 분할 | 5.2절 |
-| RAG 통과 기준 | recall@3 ≥ 0.9, 20문항 | 5.2절 |
+| RAG 통과 기준 | recall@3 ≥ 0.9, 21문항 | 5.2절 |
 | 거부 메시지 | 고정 문구 + 판정 사유 | 3.4절 |
 | 공식 문서 검색 | docs.github.com 공식 검색 API + fetch, Jenkins 문서 검색 없음 | 키 없이 쓸 수 있는 공식 API. Tavily는 키가 필요하고, 키 없는 웹 검색(DuckDuckGo 등)은 사내망에서 막히거나 결과 링크를 쓸 수 없어 제외 (4.1절) |
 | qa 채점 | LLM-as-judge | 8.1절 |

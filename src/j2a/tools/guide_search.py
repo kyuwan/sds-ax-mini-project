@@ -15,7 +15,7 @@ from j2a.llm import get_embeddings
 from j2a.masking import mask
 from j2a.rag.index import open_index
 
-TOP_K = 3  # SERVICE.md 5.2절. 가이드가 16개 chunk뿐이라 3개로 충분하다.
+TOP_K = 3  # SERVICE.md 5.2절. 가이드가 17개 chunk뿐이라 3개로 충분하다.
 NO_RESULT = "관련 가이드 내용을 찾지 못했습니다."
 
 
