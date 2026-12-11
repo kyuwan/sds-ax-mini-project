@@ -32,7 +32,7 @@ SECRET_KEYS: tuple[str, ...] = (
     "GITHUB_PERSONAL_ACCESS_TOKEN",
 )
 
-# Sonnet 5.5는 temperature 대신 thinking effort를 고정한다 (SERVICE.md 4.1절).
+# thinking effort. effort를 지원하는 모델에만 적용된다 (SERVICE.md 4.1절).
 REASONING_EFFORTS: tuple[str, ...] = ("low", "medium", "high", "xhigh", "max")
 
 DEFAULTS: dict[str, str] = {

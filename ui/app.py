@@ -12,6 +12,8 @@ from j2a.config import ConfigError, load_settings
 from j2a.graph.agents.qa import NO_SOURCES, group_sources
 from j2a.graph.builder import (
     build_graph,
+    list_pending,
+    load_pending,
     resume_pr,
     review_view,
     run_conversion,
@@ -45,10 +47,11 @@ from j2a.yaml_lines import annotate
 DEFAULT_NAME = "ci"
 PASTE = "붙여넣기"
 UPLOAD = "업로드"
+PANEL_HEIGHT = 560  # 원본 Jenkinsfile·워크플로 yml 패널 높이(px). 넘치면 안에서 스크롤
 YAML_TABLE_CSS = """
 <style>
-.j2a-yml-wrap { background: #fff; border: 1px solid #D5DBE4; border-radius: 4px;
-  padding: 0.5rem 0; overflow-x: auto; }
+.j2a-yml-wrap { background: #fff; border: 1px solid #D5DBE4; border-radius: 0.5rem;
+  padding: 0 0 0.5rem; overflow-x: auto; box-sizing: border-box; }
 /* 근거 칸이 긴 yml 줄에 밀려 화면 밖으로 나가지 않게 칸 너비를 고정하고 코드는 줄바꿈한다 */
 .j2a-yml { border-collapse: collapse; width: 100%; table-layout: fixed;
   font-family: ui-monospace, monospace; font-size: 0.82rem; }
@@ -144,10 +147,11 @@ def _cite_badge(source: str) -> str:
     return f'<span class="cite">{text}</span>'
 
 
-def yaml_table(yml: str, citations) -> tuple[str, list]:
+def yaml_table(yml: str, citations, height: int | None = None) -> tuple[str, list]:
     """yml 줄마다 출처를 붙인 HTML 표. (HTML, 줄을 찾지 못한 인용).
 
-    근거는 줄 오른쪽 칸에 초록 배지(`파일:줄`)로 하나씩 보인다.
+    근거는 줄 오른쪽 칸에 초록 배지(`파일:줄`)로 하나씩 보인다. height(px)를 주면 그 높이로
+    고정하고 안에서 스크롤한다(머리글은 고정).
     """
     rows, unplaced = annotate(yml, citations)
     head = '<tr><th class="no">줄</th><th>yml</th><th class="src">근거 (파일:줄)</th></tr>'
@@ -159,8 +163,9 @@ def yaml_table(yml: str, citations) -> tuple[str, list]:
         "</tr>"
         for row in rows
     )
+    style = f' style="height: {height}px; overflow-y: auto;"' if height else ""
     table = (
-        f'<div class="j2a-yml-wrap"><table class="j2a-yml">'
+        f'<div class="j2a-yml-wrap"{style}><table class="j2a-yml">'
         f"<thead>{head}</thead><tbody>{body}</tbody></table></div>"
     )
     return YAML_TABLE_CSS + table, unplaced
@@ -173,17 +178,38 @@ def show_convert_result(out: dict, key: str = "convert") -> None:
     else:
         st.error("검증을 3회 시도했지만 통과하지 못했습니다. 이 결과는 PR로 만들 수 없습니다.")
 
-    left, right = st.columns([2, 3])  # yml 표(근거 칸 포함)에 더 넓은 자리를 준다
-    with left:
+    name = out.get("name") or DEFAULT_NAME
+    ratio = [2, 3]  # yml 표(근거 칸 포함)에 더 넓은 자리를 준다
+    # 머리글 줄과 본문 줄을 따로 두어 두 패널의 시작 위치와 높이를 맞춘다
+    head_left, head_right = st.columns(ratio, vertical_alignment="bottom")
+    with head_left:
         st.subheader("원본 Jenkinsfile")
-        st.code(out["jenkinsfile"], language="groovy", line_numbers=True)
+    with head_right:
+        title_col, button_col = st.columns([3, 1], vertical_alignment="bottom")
+        with title_col:
+            st.subheader(
+                "워크플로 yml" if out["passed"] else "마지막 yml (검증 실패)",
+                help="각 줄 오른쪽 '근거' 칸의 초록 배지가 그 줄의 출처(`파일:줄`)입니다.",
+            )
+        with button_col:
+            st.download_button(
+                "yml 다운로드",
+                data=out["yaml"] or "",
+                file_name=f"{name}.yml",
+                mime="text/yaml",
+                disabled=not out["passed"],
+                icon=":material/download:",
+                width="stretch",
+                key=f"{key}_download_yml",
+            )
+    left, right = st.columns(ratio)
+    with left:
+        st.code(out["jenkinsfile"], language="groovy", line_numbers=True, height=PANEL_HEIGHT)
     with right:
-        st.subheader("워크플로 yml" if out["passed"] else "마지막 yml (검증 실패)")
         if out["yaml"] is None:
             st.info("yml이 없습니다.")
         else:
-            st.caption("각 줄 오른쪽 '근거' 칸의 초록 배지가 그 줄의 출처(`파일:줄`)입니다.")
-            table, unplaced = yaml_table(out["yaml"], out["citations"])
+            table, unplaced = yaml_table(out["yaml"], out["citations"], height=PANEL_HEIGHT)
             st.html(table)
             if unplaced:
                 st.caption("줄을 찾지 못한 인용")
@@ -191,27 +217,34 @@ def show_convert_result(out: dict, key: str = "convert") -> None:
                     "\n".join(f"- `{mask(c.yaml_path)}` → `{mask(c.source)}`" for c in unplaced)
                 )
 
-    name = out.get("name") or DEFAULT_NAME
-    col_yml, col_report, _ = st.columns([1, 1, 3])
-    with col_yml:
-        st.download_button(
-            "yml 다운로드",
-            data=out["yaml"] or "",
-            file_name=f"{name}.yml",
-            mime="text/yaml",
-            disabled=not out["passed"],
-            key=f"{key}_download_yml",
-        )
-    with col_report:
-        st.download_button(
-            "보고서 다운로드",
-            data=out["report"] + "\n",
-            file_name=f"{name}.report.md",
-            mime="text/markdown",
-            key=f"{key}_download_report",
-        )
-    st.divider()
-    st.markdown(out["report"])
+    with st.container(border=True):
+        title_col, button_col = st.columns([5, 1], vertical_alignment="center")
+        with title_col:
+            st.subheader("변환 보고서")
+        with button_col:
+            st.download_button(
+                "보고서 다운로드",
+                data=out["report"] + "\n",
+                file_name=f"{name}.report.md",
+                mime="text/markdown",
+                icon=":material/download:",
+                width="stretch",
+                key=f"{key}_download_report",
+            )
+        st.markdown(report_body(out["report"]))
+
+
+def report_body(report: str) -> str:
+    """화면용 보고서 본문. 위에 '변환 보고서' 머리글이 있으므로 맨 앞 # 제목은 빼거나 낮춘다.
+
+    다운로드 파일은 원문 그대로 둔다.
+    """
+    first, _, rest = report.partition("\n")
+    if first.strip() == "# 변환 보고서":
+        return rest
+    if first.startswith("# "):
+        return f"**{first[2:]}**\n{rest}"
+    return report
 
 
 def jenkinsfile_input() -> tuple[str, str]:
@@ -278,12 +311,14 @@ def convert_tab(settings) -> None:
                 st.error(mask(str(exc)))
     if "convert" not in st.session_state:
         return
+    if notice := st.session_state.pop("pr_notice", None):
+        st.warning(notice)
     current = st.session_state.get("pr")
     if current is not None and current["view"] is not None:
         # 승인 화면에 같은 yml·근거·보고서가 나오므로 변환 결과 화면 대신 보여 준다
         st.divider()
-        reviewer = reviewer_input()
-        show_review_screen(settings, current, reviewer)
+        reviewer = reviewer_input("pr_reviewer")
+        show_review_screen(settings, current, reviewer, prefix="", session_key="pr")
         return
     out = st.session_state["convert"]
     show_convert_result(out)
@@ -320,6 +355,15 @@ def pr_snapshot(state: dict, source_name: str, step: int = 0) -> dict:
     }
 
 
+def pr_ready(settings) -> None:
+    """`j2a pr`·`j2a resume`과 같은 사전 검사: 색인 해시, 필수 설정, GitHub tool 목록."""
+    prepare(settings, "bedrock", "actionlint", "github")
+    try:
+        check_tool_names(settings.github_tools)
+    except ConfigError as exc:
+        raise StopRequest(str(exc)) from exc
+
+
 def start_pr(settings, conversion: dict, form: dict) -> dict:
     """`j2a pr`과 같은 사전 검사 뒤, 변환 결과를 다시 검증해 승인 화면까지 진행한다."""
     repo = normalize_repo(form["repo"])
@@ -329,11 +373,7 @@ def start_pr(settings, conversion: dict, form: dict) -> dict:
         normalize_name(form["name"] or None)
     except InvalidName as exc:
         raise StopRequest(str(exc)) from exc
-    prepare(settings, "bedrock", "actionlint", "github")
-    try:
-        check_tool_names(settings.github_tools)
-    except ConfigError as exc:
-        raise StopRequest(str(exc)) from exc
+    pr_ready(settings)
     with open_checkpointer(settings.checkpoint_db) as saver:
         try:
             state = run_pr_from_conversion(
@@ -349,14 +389,31 @@ def start_pr(settings, conversion: dict, form: dict) -> dict:
 
 
 def decide_pr(settings, current: dict, decision: dict) -> dict:
-    """승인 화면의 결정을 넣어 이어 간다. 결정은 Human Review 노드가 코드로 검사한다."""
+    """승인 화면의 결정을 넣어 이어 간다. 결정은 Human Review 노드가 코드로 검사한다.
+
+    다른 탭이나 CLI에서 이미 처리한 요청이면 이어 가지 않고 StopRequest를 낸다.
+    """
     with open_checkpointer(settings.checkpoint_db) as saver:
-        state = resume_pr(current["request_id"], decision, pr_graph(saver))
+        graph = pr_graph(saver)
+        if load_pending(current["request_id"], graph) is None:
+            raise StopRequest(
+                mask(
+                    f"이미 처리된 요청입니다: {current['request_id']}. "
+                    "다른 화면이나 CLI에서 결정했을 수 있습니다."
+                )
+            )
+        state = resume_pr(current["request_id"], decision, graph)
     return pr_snapshot(state, current["source_name"], current["step"] + 1)
 
 
-def show_review_screen(settings, current: dict, reviewer: str) -> None:
-    """승인 화면 (SERVICE.md 3.2절): 대상, yml과 근거, 보고서, PR 본문, 편집기, 결정 버튼."""
+def show_review_screen(
+    settings, current: dict, reviewer: str, prefix: str, session_key: str
+) -> None:
+    """승인 화면 (SERVICE.md 3.2절): 대상, yml과 근거, 보고서, PR 본문, 편집기, 결정 버튼.
+
+    변환 탭과 승인 대기 탭이 같이 쓴다. prefix는 위젯 key 앞에 붙여 두 탭의 위젯을 나누고,
+    결정 결과는 session_key에, 이미 처리된 요청 안내는 `<session_key>_notice`에 둔다.
+    """
     view = current["view"]
     step = f"{current['request_id'][:8]}_{current['step']}"
     st.subheader("승인 화면")
@@ -386,19 +443,23 @@ def show_review_screen(settings, current: dict, reviewer: str) -> None:
     with st.expander("PR 본문 미리 보기"):
         st.markdown(view["body"])
 
-    with st.form(f"pr_edit_form_{step}"):
+    with st.form(f"{prefix}pr_edit_form_{step}"):
         st.markdown(
             "**수정** (고친 yml은 actionlint·`uses` allowlist·secret 이름 검사를 다시 거칩니다)"
         )
-        new_yaml = st.text_area("yml", value=view["yaml"], height=320, key=f"pr_edit_yaml_{step}")
-        new_title = st.text_input("PR 제목", value=view["title"], key=f"pr_edit_title_{step}")
+        new_yaml = st.text_area(
+            "yml", value=view["yaml"], height=320, key=f"{prefix}pr_edit_yaml_{step}"
+        )
+        new_title = st.text_input(
+            "PR 제목", value=view["title"], key=f"{prefix}pr_edit_title_{step}"
+        )
         new_body = st.text_area(
-            "PR 본문", value=view["body"], height=200, key=f"pr_edit_body_{step}"
+            "PR 본문", value=view["body"], height=200, key=f"{prefix}pr_edit_body_{step}"
         )
         new_name = st.text_input(
             "워크플로 이름 (영문 소문자·숫자·-)",
             value=view["name"] or "",
-            key=f"pr_edit_name_{step}",
+            key=f"{prefix}pr_edit_name_{step}",
         )
         edit_clicked = st.form_submit_button("수정 반영", disabled=not reviewer)
 
@@ -407,18 +468,18 @@ def show_review_screen(settings, current: dict, reviewer: str) -> None:
         confirm = True
         if view["overwrite"]:
             confirm = st.checkbox(
-                "기존 파일을 덮어쓰는 것을 확인했습니다", key=f"pr_overwrite_{step}"
+                "기존 파일을 덮어쓰는 것을 확인했습니다", key=f"{prefix}pr_overwrite_{step}"
             )
         approve_clicked = st.button(
             "승인하고 PR 만들기",
             type="primary",
-            key=f"pr_approve_{step}",
+            key=f"{prefix}pr_approve_{step}",
             disabled=not reviewer or bool(view["edit_errors"]) or not confirm,
         )
     with reject_col, st.container(border=True):
-        sure = st.checkbox("PR을 만들지 않고 끝냅니다", key=f"pr_reject_confirm_{step}")
+        sure = st.checkbox("PR을 만들지 않고 끝냅니다", key=f"{prefix}pr_reject_confirm_{step}")
         reject_clicked = st.button(
-            "거부", key=f"pr_reject_{step}", disabled=not reviewer or not sure
+            "거부", key=f"{prefix}pr_reject_{step}", disabled=not reviewer or not sure
         )
     if not reviewer:
         st.caption("결정하려면 위의 '결정자 이름'을 입력하세요.")
@@ -433,9 +494,13 @@ def show_review_screen(settings, current: dict, reviewer: str) -> None:
     elif reject_clicked:
         decision = reject_decision(reviewer)
     if decision is not None:
-        log_event("ui.pr_decision", decision=decision["decision"])
-        with st.spinner("처리하는 중입니다…"):
-            st.session_state["pr"] = decide_pr(settings, current, decision)
+        log_event("ui.pr_decision", request_id=current["request_id"], decision=decision["decision"])
+        try:
+            with st.spinner("처리하는 중입니다…"):
+                st.session_state[session_key] = decide_pr(settings, current, decision)
+        except StopRequest as exc:
+            st.session_state.pop(session_key, None)
+            st.session_state[f"{session_key}_notice"] = str(exc)
         st.rerun()
 
 
@@ -454,10 +519,10 @@ def show_pr_result(current: dict) -> None:
                 st.markdown(current["report"])
 
 
-def reviewer_input() -> str:
+def reviewer_input(key: str) -> str:
     """결정자 이름 입력 칸. 데모에서는 이 이름을 승인 로그의 결정한 사람으로 남긴다."""
     return st.text_input(
-        "결정자 이름 (승인 로그에 기록합니다)", key="pr_reviewer", placeholder="홍길동"
+        "결정자 이름 (승인 로그에 기록합니다)", key=key, placeholder="홍길동"
     ).strip()
 
 
@@ -471,7 +536,7 @@ def pr_section(settings, out: dict, current: dict | None) -> None:
     if current is not None:
         show_pr_result(current)
     with st.container(border=True):
-        reviewer_input()
+        reviewer_input("pr_reviewer")
         repo_col, base_col, name_col = st.columns(3)
         with repo_col:
             repo = st.text_input("저장소 (owner/repo)", key="pr_repo")
@@ -491,6 +556,71 @@ def pr_section(settings, out: dict, current: dict | None) -> None:
         st.error(mask(str(exc)))
         return
     st.rerun()
+
+
+# --- 승인 대기 탭 (T40) -------------------------------------------------------
+# `j2a resume`과 같은 list_pending·load_pending·resume_pr를 쓴다. 승인 대기 상태는 checkpointer에
+# 있으므로 새로 고침이나 CLI 종료 뒤에도 여기서 이어 간다.
+
+
+def pending_label(p) -> str:
+    when = p.requested_at[:19].replace("T", " ")
+    return mask(f"{p.request_id[:8]} · {p.repo} · {when} UTC · {p.branch or '-'}")
+
+
+def pending_tab(settings) -> None:
+    st.caption(
+        "승인 화면에서 멈춘 PR 요청입니다. 브라우저를 새로 고치거나 `j2a pr`을 도중에 끝낸 "
+        "요청도 여기서 이어 갈 수 있습니다."
+    )
+    try:
+        pr_ready(settings)
+    except StopRequest as exc:
+        st.error(mask(str(exc)))
+        return
+    if notice := st.session_state.pop("pending_pr_notice", None):
+        st.warning(notice)
+    current = st.session_state.get("pending_pr")
+    if current is not None and current["view"] is None:
+        show_pr_result(current)  # 방금 끝낸 요청의 결과는 한 번만 보여 준다
+        st.session_state.pop("pending_pr")
+        current = None
+
+    with open_checkpointer(settings.checkpoint_db) as saver:
+        pending = list_pending(pr_graph(saver))
+    by_id = {p.request_id: p for p in pending}
+    if st.session_state.get("pending_select") not in by_id:
+        st.session_state["pending_select"] = None  # 처리되어 목록에서 빠진 요청
+    list_col, refresh_col = st.columns([5, 1], vertical_alignment="bottom")
+    with list_col:
+        chosen = st.selectbox(
+            f"승인 대기 ({len(pending)}건, 최신순) · 요청 ID · 저장소 · 요청 시각 · 브랜치",
+            list(by_id),
+            format_func=lambda rid: pending_label(by_id[rid]),
+            index=None,
+            placeholder="이어 갈 요청을 고르세요" if pending else "승인 대기 요청이 없습니다",
+            disabled=not pending,
+            key="pending_select",
+        )
+    with refresh_col:
+        st.button("새로 고침", icon=":material/refresh:", width="stretch", key="pending_refresh")
+    if chosen is None:
+        return
+
+    with open_checkpointer(settings.checkpoint_db) as saver:
+        state = load_pending(chosen, pr_graph(saver))
+    if state is None:
+        st.info("이미 처리된 요청입니다. [새로 고침]을 누르세요.")
+        return
+    # 다른 화면에서 고쳤을 수 있으므로 화면 값은 매번 checkpointer에서 다시 읽는다
+    same = current is not None and current["request_id"] == chosen
+    if not same:
+        log_event("ui.pending_open", request_id=chosen)  # 고를 때 한 번만 남긴다
+    current = pr_snapshot(state, f"resume {chosen[:8]}", current["step"] if same else 0)
+    st.session_state["pending_pr"] = current
+    st.divider()
+    reviewer = reviewer_input("pending_reviewer")
+    show_review_screen(settings, current, reviewer, prefix="pending_", session_key="pending_pr")
 
 
 # --- 질문하기 탭 -------------------------------------------------------------
@@ -701,7 +831,8 @@ def header_html(settings) -> str:
         + '<div class="j2a-header"><div>'
         + '<div class="title">J2A · Jenkins → GitHub Actions 전환 포털</div>'
         + '<div class="sub">변환: Jenkinsfile → 워크플로 yml → 승인 후 PR'
-        + " · 질문하기: 전환 관련 질의응답 · 변환 기록: 최근 변환 다시 보기</div>"
+        + " · 질문하기: 전환 관련 질의응답 · 승인 대기: 멈춘 PR 요청 이어 가기"
+        + " · 변환 기록: 최근 변환 다시 보기</div>"
         + '</div><div class="right">'
         + '<span class="badge">DEMO</span><span class="badge">localhost 전용</span>'
         + '<span class="badge">비밀값 마스킹</span>'
@@ -721,11 +852,15 @@ def main() -> None:
     st.html(header_html(settings))
     if not index_gate(settings):
         st.stop()
-    tab_convert, tab_ask, tab_history = st.tabs(["변환", "질문하기", "변환 기록"])
+    tab_convert, tab_ask, tab_pending, tab_history = st.tabs(
+        ["변환", "질문하기", "승인 대기", "변환 기록"]
+    )
     with tab_convert:
         convert_tab(settings)
     with tab_ask:
         ask_tab(settings)
+    with tab_pending:
+        pending_tab(settings)
     with tab_history:
         history_tab()
 

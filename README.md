@@ -5,11 +5,11 @@ Jenkinsfile을 GitHub Actions 워크플로로 변환하고, 사람의 승인을 
 - 서비스 명세: [SERVICE.md](SERVICE.md)
 - 개발 규칙과 코드 구조: [CLAUDE.md](CLAUDE.md)
 
-> 현재 상태: 2단계까지 구현했고, 3단계는 `j2a pr`·`j2a resume`까지 만들었습니다. UI 변환 탭에서 이어서 PR을 만들 수 있습니다. `j2a eval`과 UI 승인 대기 탭은 구현 전입니다.
+> 현재 상태: 3단계(GitHub MCP·휴먼 인 더 루프·PR)까지 구현했습니다. 4단계 `j2a eval`은 구현 전입니다.
 
 ## 준비
 
-- [ ] AWS 계정: Bedrock 모델 접근 권한(Sonnet 5.5 global 프로필, Titan v2)과 리전 확인
+- [ ] AWS 계정: Bedrock 모델 접근 권한(Sonnet 4.5 US 교차 리전 프로필, Titan v2)과 리전 확인
 - [x] Python 3.14 venv: `uv venv --python 3.14` (`.venv`, 3.14.8)
 - [x] 의존성 설치: `uv sync` (목록은 `pyproject.toml`)
 - [ ] `github-mcp-server`(v2.3.0)와 actionlint 바이너리 다운로드, 최소 권한 GitHub 토큰 발급
@@ -35,7 +35,7 @@ uv run streamlit run ui/app.py                   # 웹 UI → http://localhost:8
 ```
 
 - 명령은 `uv run j2a …`처럼 `uv run`으로 실행합니다.
-- 웹 UI는 변환·PR 생성·질문하기·변환 기록 탭이 있고, CLI와 같은 함수를 부릅니다. 가이드가 바뀌어 색인이 맞지 않으면 탭을 막고 [다시 색인] 버튼을 띄웁니다.
+- 웹 UI는 변환·질문하기·승인 대기·변환 기록 탭이 있고, CLI와 같은 함수를 부릅니다. 가이드가 바뀌어 색인이 맞지 않으면 탭을 막고 [다시 색인] 버튼을 띄웁니다.
 - UI 설정(`.streamlit/config.toml`)은 localhost에서만 열고 사용 통계를 보내지 않습니다.
 - `j2a pr`은 승인 화면(저장소·브랜치·파일·yml·PR 본문)을 보여 주고 `[a]승인 / [e]수정 / [r]거부`를 입력받습니다. 승인 전에는 GitHub에 쓰지 않습니다.
   - `[e]`는 yml·PR 본문을 에디터(`VISUAL`/`EDITOR`, 없으면 Windows는 notepad)로 열거나 제목·이름을 고칩니다. 고친 yml은 수정 검증을 다시 거칩니다.
@@ -43,3 +43,4 @@ uv run streamlit run ui/app.py                   # 웹 UI → http://localhost:8
   - 승인 화면에서 끝내면(Ctrl+C) 승인 대기로 남습니다(`checkpoints/`).
 - UI 변환 탭에서 변환이 검증을 통과하면 결과 아래에 **이 결과로 PR 만들기** 영역이 나옵니다. 결정자 이름, 저장소·base·이름을 넣고 누르면 다시 변환하지 않고 결과를 다시 검증한 뒤 같은 승인 화면을 보여 줍니다. yml·PR 제목·본문·이름은 편집 칸에서 고쳐 [수정 반영]하고, [승인하고 PR 만들기]·[거부]는 결정자 이름이 있어야 누를 수 있습니다(덮어쓰기와 거부는 체크로 한 번 더 확인).
 - `j2a resume`은 승인 대기 목록(요청 ID, 저장소, 요청 시각, 브랜치)을 보여 줍니다. `j2a resume <요청 ID>`는 같은 승인 화면을 다시 띄우고 `j2a pr`과 같이 결정을 받습니다(`--reviewer`, `-o`도 같음).
+- UI **승인 대기** 탭은 같은 승인 대기 목록에서 요청을 골라 같은 승인 화면으로 이어 갑니다. 브라우저를 새로 고치거나 `j2a pr`을 도중에 끝낸 요청도 여기 나옵니다. 다른 화면이나 CLI에서 이미 처리한 요청에는 결정을 넣지 않고 안내만 띄웁니다.

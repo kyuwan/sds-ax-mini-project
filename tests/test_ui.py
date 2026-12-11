@@ -16,6 +16,7 @@ from streamlit.testing.v1 import AppTest
 import j2a.graph.builder as builder_mod
 from j2a.graph.agents.converter import build_converter
 from j2a.graph.nodes import validator as validator_mod
+from j2a.tools.github_mcp import ALLOWED_GITHUB_TOOLS
 
 ROOT = Path(__file__).parent.parent
 APP = str(ROOT / "ui" / "app.py")
@@ -41,6 +42,10 @@ TIMEOUT = 30
 class OkSettings:
     log_level = "INFO"
     chroma_persist_dir = "chroma"
+    github_tools = ALLOWED_GITHUB_TOOLS
+
+    def __init__(self, checkpoint_db: str = ""):
+        self.checkpoint_db = checkpoint_db  # 승인 대기 탭이 읽는다. 테스트마다 임시 경로
 
     def require(self, *groups):
         return None
@@ -64,12 +69,13 @@ def result_msg(yml: str = YML) -> AIMessage:
 
 
 @pytest.fixture
-def ui_env(monkeypatch):
+def ui_env(monkeypatch, tmp_path):
     """설정·색인 검사를 통과시키고, 가짜 그래프를 넣을 함수를 돌려준다."""
     import j2a.config as config_mod
     import j2a.rag.manifest as manifest_mod
 
-    monkeypatch.setattr(config_mod, "load_settings", lambda: OkSettings())
+    settings = OkSettings(str(tmp_path / "checkpoints" / "j2a.sqlite"))
+    monkeypatch.setattr(config_mod, "load_settings", lambda: settings)
     monkeypatch.setattr(manifest_mod, "ensure_index_current", lambda persist_dir: None)
     real_build_graph = builder_mod.build_graph
 
@@ -80,7 +86,9 @@ def ui_env(monkeypatch):
         model = fake_agent_model(messages or [result_msg() for _ in validations])
         agent = build_converter(model=model, tools=[search_internal_guide])
         monkeypatch.setattr(
-            builder_mod, "build_graph", lambda: real_build_graph(converter_agent=agent)
+            builder_mod,
+            "build_graph",
+            lambda **kw: real_build_graph(converter_agent=agent, **kw),
         )
         return model
 
@@ -220,10 +228,16 @@ def ask_env(ui_env, monkeypatch):
             )
             return {"qa_result": result, "answer": format_answer(result)}  # 실제 노드와 같음
 
-        graph = builder_mod.build_graph(
+        real_build_graph = builder_mod.build_graph
+        graph = real_build_graph(
             converter_agent=object(), guard_model=FakeGuardModel(decision), qa_node=qa_node
         )
-        monkeypatch.setattr(builder_mod, "build_graph", lambda: graph)
+
+        def build_graph(**kw):
+            # 승인 대기 탭은 checkpointer를 붙인 그래프로 목록만 읽는다
+            return real_build_graph(converter_agent=object(), **kw) if kw else graph
+
+        monkeypatch.setattr(builder_mod, "build_graph", build_graph)
         return seen
 
     return setup
@@ -309,7 +323,7 @@ def edit_guide(workspace, old: str, new: str) -> None:
 def test_tabs_open_when_index_current(indexed):
     at = start()
     assert not at.exception
-    assert [t.label for t in at.tabs] == ["변환", "질문하기", "변환 기록"]
+    assert [t.label for t in at.tabs] == ["변환", "질문하기", "승인 대기", "변환 기록"]
     assert "chunk 16개" in html_bodies(at)  # 상단 헤더에 색인 상태
     assert not at.sidebar  # 사이드바는 쓰지 않는다
 
@@ -323,7 +337,7 @@ def test_changed_guide_blocks_tabs_and_reindex_reopens(indexed):
     at = at.button(key="reindex_button").click().run()
 
     assert not at.exception
-    assert [t.label for t in at.tabs] == ["변환", "질문하기", "변환 기록"]
+    assert [t.label for t in at.tabs] == ["변환", "질문하기", "승인 대기", "변환 기록"]
     report = at.success[0].value
     assert "chunk 16개" in report and "Action 18개" in report
     assert "추가 `actions/setup-go@v6`" in report and "삭제 `actions/setup-go@v5`" in report
@@ -363,11 +377,11 @@ def same_graph_for_cli_and_ui(ui_env, monkeypatch):
     monkeypatch.setattr(validator_mod, "validate_workflow", lambda y: [])
     monkeypatch.setattr(validator_mod, "check_citations", lambda *a, **k: [])
 
-    def fresh_graph():
+    def fresh_graph(**kw):
         agent = build_converter(
             model=fake_agent_model([result_msg()]), tools=[search_internal_guide]
         )
-        return real_build_graph(converter_agent=agent)
+        return real_build_graph(converter_agent=agent, **kw)
 
     monkeypatch.setattr(builder_mod, "build_graph", fresh_graph)
     monkeypatch.setattr(cli, "build_graph", fresh_graph)

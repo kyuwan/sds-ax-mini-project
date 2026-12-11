@@ -99,7 +99,7 @@
 |---|---|
 | 런타임 | Python 3.14 venv (uv) |
 | Agent 프레임워크 | **LangGraph** `StateGraph` + 라우터형 슈퍼바이저(4.4절). 서브 에이전트는 LangChain v1 `create_agent`, 미들웨어는 `AgentMiddleware`를 상속합니다. |
-| LLM | `ChatBedrockConverse` (`langchain-aws`), Claude Sonnet 5.5. 서울 리전에서는 global 추론 프로필(`global.anthropic.claude-sonnet-5-5`)로만 호출할 수 있습니다. |
+| LLM | `ChatBedrockConverse` (`langchain-aws`), Claude Sonnet 4.5. `us-east-1`에서 US 교차 리전 추론 프로필(`us.anthropic.claude-sonnet-4-5-20250929-v1:0`)로 호출합니다. |
 | 임베딩 / 벡터 DB | `amazon.titan-embed-text-v2:0` (1024차원) / ChromaDB (`langchain-chroma`) |
 | 공식 문서 검색 | docs.github.com 공식 검색 API(`/api/search/v1`, 키 없음) + httpx로 페이지 fetch. GitHub 문서만 검색합니다. |
 | GitHub 연동 | `github-mcp-server`를 stdio로 실행하고 `langchain-mcp-adapters`로 연결합니다. tool 이름 allowlist로 거릅니다. |
@@ -108,11 +108,11 @@
 | 실행 형태 | CLI (Typer) + 웹 UI (Streamlit) |
 | 설정 / 테스트 | `.env` (`python-dotenv`) / pytest |
 
-- 평가 전에 고정할 값: 모델, thinking effort, 시스템 프롬프트, qa 채점용 judge 모델과 judge 프롬프트
-- Sonnet 5.5의 제약
-  - adaptive thinking이 기본으로 켜져 있고 끌 수 없습니다. 그래서 temperature 대신 effort를 고정합니다.
-  - `tool_choice`는 `auto`와 `none`만 지원합니다. 특정 tool을 강제로 호출하는 방식의 구조화 출력은 쓸 수 없으므로, Guard와 Converter의 구조화 출력 방식은 1단계에서 실제 호출로 확인합니다(13절).
-  - global 프로필은 요청을 서울 밖 리전에서 처리할 수 있습니다. 그래서 LLM에는 마스킹한 데이터만 보냅니다(7절).
+- 평가 전에 고정할 값: 모델, 시스템 프롬프트, qa 채점용 judge 모델과 judge 프롬프트
+- Sonnet 4.5의 제약
+  - `langchain-aws`가 이 모델에는 `reasoning_effort`를 지원하지 않는다고 보고 값을 빼고 호출합니다. 그래서 thinking 없이 동작하고 `BEDROCK_REASONING_EFFORT`는 적용되지 않습니다. temperature도 정하지 않아 모델 기본값으로 동작하므로, 같은 입력에도 결과가 조금씩 달라질 수 있습니다.
+  - 구조화 출력 방식은 모델을 바꿀 때마다 실제 호출로 확인합니다(`scripts/check_structured_output.py`). 2026-12-11 확인 결과 Sonnet 4.5에서는 확인한 방식이 모두 동작하며, 기존 방식(Bedrock 네이티브 JSON 스키마)을 그대로 씁니다.
+  - US 교차 리전 프로필은 요청을 미국 안의 여러 리전에서 처리할 수 있습니다. 그래서 LLM에는 마스킹한 데이터만 보냅니다(7절).
 
 ### 4.2 Tool 목록
 
@@ -293,16 +293,16 @@ yml의 각 값에는 아래 출처가 있어야 하며, 인용 검사기가 자�
 - 데모에서는 사내망, GHES, Jenkins에 접근할 수 없으므로 공개 github.com과 공개 저장소만 씁니다.
 - **운영 전환 체크리스트**
   - [ ] `GITHUB_HOST`를 사내 GHES 주소로 바꿉니다.
-  - [ ] 사내망에서 Bedrock(global 프로필)과 docs.github.com에 접근할 수 있는지 확인합니다. global 프로필로 데이터가 해외 리전에서 처리되는 것을 보안 부서와 확인합니다.
+  - [ ] 사내망에서 Bedrock(US 교차 리전 프로필)과 docs.github.com에 접근할 수 있는지 확인합니다. 데이터가 미국 리전에서 처리되는 것을 보안 부서와 확인합니다.
   - [ ] 가이드의 가상 데이터를 실제 값으로 바꾸고 `j2a index`를 실행합니다. 대상: runner와 도구 버전, inner-actions, secret 이름, GHES의 `upload-artifact@v4` 지원 여부
   - [ ] 승인자 식별을 사내 SSO로 바꿉니다. 방식은 사내 IdP에 맞춰 이 단계에서 정합니다.
-  - [ ] 모델을 바꾸면(예: Sonnet 5.5 EOL) `j2a eval`을 다시 실행해 통과율을 비교합니다.
+  - [ ] 모델을 바꾸면(예: Sonnet 4.5 EOL 2027-04-08) `j2a eval`을 다시 실행해 통과율을 비교합니다.
 
 ## 11. 결정 기록
 
 | 항목 | 결정 | 근거 |
 |---|---|---|
-| LLM 모델 | Claude Sonnet 5.5, global 프로필 | Sonnet 4.5는 Legacy(2027-04-08 EOL). 서울은 global 프로필만 지원 (4.1절) |
+| LLM 모델 | Claude Sonnet 4.5, US 교차 리전 프로필(`us-east-1`) | 2026-12-11 사용자 결정으로 Sonnet 5.5에서 변경. Legacy 모델(2027-04-08 EOL)이므로 그 전에 교체하고 `j2a eval`을 다시 실행합니다 (4.1절) |
 | GitHub MCP tool | v2.3.0 기준 8개, `--tools`로 등록 | 4.2절 |
 | chunk | H2 하나 = chunk 하나, 측정 후 필요한 섹션만 분할 | 5.2절 |
 | RAG 통과 기준 | recall@3 ≥ 0.9, 20문항 | 5.2절 |

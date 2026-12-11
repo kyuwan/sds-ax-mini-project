@@ -52,6 +52,17 @@ def test_event_is_one_json_line_with_request_id(isolated_logs):
     assert outside["request_id"] is None
 
 
+def test_request_id_field_used_outside_bind(isolated_logs):
+    setup_logging(Settings())
+    log_event("ui.pr_decision", request_id="req-456", decision="approve")
+    with bind_request_id("req-bound"):
+        log_event("inside", request_id="other")  # 묶은 구간의 요청 ID가 우선
+
+    outside, inside = read_lines(isolated_logs)
+    assert outside["request_id"] == "req-456" and outside["decision"] == "approve"
+    assert inside["request_id"] == "req-bound"
+
+
 def test_message_fields_and_exception_are_masked(isolated_logs):
     setup_logging(Settings())
     log_event(

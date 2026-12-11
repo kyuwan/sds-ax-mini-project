@@ -70,7 +70,9 @@ class JsonFormatter(logging.Formatter):
             "request_id": getattr(record, "request_id", None),
         }
         for key, value in (getattr(record, "fields", None) or {}).items():
-            data.setdefault(key, value)
+            # 기본 칸은 덮지 않는다. 비어 있는 칸(묶지 않은 request_id)만 필드 값으로 채운다
+            if data.get(key) is None:
+                data[key] = value
         if record.exc_text:
             data["exc"] = record.exc_text
         return json.dumps(data, ensure_ascii=False, default=str)

@@ -1,7 +1,8 @@
 """Bedrock 모델 팩토리 (ChatBedrockConverse, BedrockEmbeddings).
 
 모든 LLM·임베딩 호출은 이 함수로 만든 모델을 쓴다. 모델 ID, 리전, effort는 `.env`에서 읽는다.
-Sonnet 5.5는 adaptive thinking이 항상 켜져 있어 temperature를 넘기지 않는다(SERVICE.md 4.1절).
+effort를 지원하지 않는 모델(Sonnet 4.5)이면 langchain-aws가 effort를 빼고 호출한다
+(SERVICE.md 4.1절).
 """
 
 from botocore.config import Config
