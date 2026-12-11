@@ -134,6 +134,10 @@ SERVICE.md 13절을 작업 단위로 나눈 목록입니다. 한 번에 하나�
   - 원인: UI에서 `post { always/success }`가 있는 Jenkinsfile이 3회 모두 같은 인용(Jenkinsfile 줄만)으로 실패. 재시도 오류 메시지가 고칠 단서를 주지 못함. conv-001 실패도 같은 패턴
   - 확인: 원본 줄만 인용하면 9절 줄 안내, 가이드 줄을 함께 인용하면 통과하는 pytest
 
+- [x] **T41j Scripted `podTemplate` 규칙 보충**: 가이드 10절·16절에 Scripted `podTemplate(...) { node(POD_LABEL) { } }`를 Kubernetes pod agent로 추가. job을 만들지 않고 TODO 주석만 남기며, `containerTemplate` 이미지가 있어도 docker runner나 `container:`로 바꾸지 않음. `j2a index`
+  - 원인: 가이드에는 Declarative `agent { kubernetes { } }`만 있어, 모델이 Scripted pod template 안의 stage를 docker runner job으로 바꿈(평가 conv-008 실패 유형)
+  - 확인: 별도로 만든 podTemplate Jenkinsfile(평가셋 아님) 변환 2회 모두 job 1개(`standard`)와 TODO 주석, pytest 697 통과, RAG recall@3 0.91(20/22)
+
 - [x] **T49 LLM 생성 항목 단순화**: UI "LLM으로 생성"의 항목을 쉬운 것 20개(Maven, Gradle, Node.js, Python, Cron, Windows 라벨, SSH 배포, Docker 빌드 등)로 바꾸고, 생성 프롬프트를 단순한 Jenkinsfile 위주로(stage 2~4개, 15~50줄, Groovy 로직 없음) 고침. SERVICE.md 3.5절 반영
   - 확인: 항목 20개와 키워드 pytest, UI 테스트
 

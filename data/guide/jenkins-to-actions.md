@@ -260,7 +260,7 @@ Declarative Pipeline 문법을 Actions로 바꾸는 규칙입니다. 표에 없�
 | `windows`, `win`, `msbuild`, `dotnet` | `[self-hosted, windows, x64, msbuild]` |
 | `mac`, `macos`, `ios`, `xcode` | `[self-hosted, macos, arm64, xcode]` |
 | `security`, `scan`, `blackduck` | `[self-hosted, linux, x64, security]` |
-| `kubernetes { }` agent (pod template) | TODO. 사내 Actions에는 Kubernetes pod runner가 없습니다. |
+| `kubernetes { }` agent, Scripted `podTemplate(...) { node(POD_LABEL) { } }` | TODO. 사내 Actions에는 Kubernetes pod runner가 없습니다. job을 만들지 않고 `# TODO(j2a):` 주석만 남깁니다. `containerTemplate`의 이미지가 있어도 docker runner나 `container:`로 바꾸지 않습니다. |
 | 위 표에 없는 라벨 | TODO. 추측해서 매핑하지 않습니다. |
 
 - 라벨 식(`'linux && docker'`)은 더 구체적인 쪽으로 매핑합니다. 예: `linux && docker` → docker runner
@@ -470,7 +470,7 @@ Jenkinsfile에 `triggers`가 없을 때 쓰는 기본값입니다.
 
 | 항목 | 이유 |
 |---|---|
-| Kubernetes pod agent (`agent { kubernetes { } }`) | 사내에 해당 runner가 없습니다. |
+| Kubernetes pod agent (`agent { kubernetes { } }`, Scripted `podTemplate`) | 사내에 해당 runner가 없습니다. 그 안의 stage도 job으로 만들지 않습니다. |
 | 소스가 없는 Shared Library 호출 | 실제로 무엇을 하는지 알 수 없습니다. |
 | `options { retry(n) }` | Actions에 같은 문법이 없습니다. |
 | `build job:`, `copyArtifacts` | 다른 job, 저장소, 권한 정보가 필요합니다. |
