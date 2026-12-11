@@ -11,6 +11,7 @@ from j2a.evaluation.qa import make_llm_judge, make_qa_judge
 from j2a.evaluation.runner import Judge
 from j2a.evaluation.scope import make_scope_judge
 from j2a.graph.builder import build_graph, run_conversion, run_request
+from j2a.graph.checkpoint import make_serializer
 from j2a.tools.github_mcp import PUBLISH_TOOLS, REVIEW_READ_TOOLS
 
 # 유형 → 필요한 설정 묶음 (config.Settings.require)
@@ -24,9 +25,12 @@ REQUIRES = {
 
 
 def _pr_graph(gh):
-    """케이스 실행마다 새 가짜 GitHub과 메모리 checkpointer로 그래프를 만든다."""
+    """케이스 실행마다 새 가짜 GitHub과 메모리 checkpointer로 그래프를 만든다.
+
+    역직렬화 허용 목록은 서비스와 같은 설정(상태 모델만)을 쓴다.
+    """
     return build_graph(
-        checkpointer=InMemorySaver(),
+        checkpointer=InMemorySaver(serde=make_serializer()),
         github_review=gh.client(REVIEW_READ_TOOLS),
         github_publish=gh.client(PUBLISH_TOOLS),
     )
