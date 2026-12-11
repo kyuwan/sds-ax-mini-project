@@ -1,7 +1,8 @@
 """변환 보고서 (SERVICE.md 3.1절).
 
 성공과 실패 모두 같은 다섯 항목으로 만든다. 비어 있는 항목은 "없음"으로 적는다.
-  1. 변환 항목과 출처  2. TODO  3. 미변환 항목과 이유  4. 등록할 secret  5. 검증 결과(시도 횟수)
+  1. 변환 항목과 출처  2. TODO  3. 미변환 항목과 이유  4. 등록해야 할 secret
+  5. 검증 결과(시도 횟수)
 3회 모두 실패한 결과는 보고서만 남기고 PR로 만들 수 없다. 실패 보고서에는 마지막 yml도 붙인다.
 보고서는 화면·파일로 나가므로 마지막에 마스킹한다.
 """
@@ -13,7 +14,7 @@ from j2a.masking import mask
 SECTION_ITEMS = "변환 항목과 출처"
 SECTION_TODOS = "TODO"
 SECTION_UNCONVERTED = "미변환 항목과 이유"
-SECTION_SECRETS = "등록할 secret"
+SECTION_SECRETS = "등록해야 할 secret"
 SECTION_VALIDATION = "검증 결과"
 SECTION_EDITED = "사람이 수정한 값"  # 승인 화면에서 yml을 고쳤을 때만 붙는다
 SECTIONS = (SECTION_ITEMS, SECTION_TODOS, SECTION_UNCONVERTED, SECTION_SECRETS, SECTION_VALIDATION)

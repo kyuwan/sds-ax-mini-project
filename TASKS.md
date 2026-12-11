@@ -50,7 +50,7 @@ SERVICE.md 13절을 작업 단위로 나눈 목록입니다. 한 번에 하나�
   - 확인: 필드별 정상·오류 케이스 pytest 통과
 - [x] **T19 Validator에 인용 검사 연결**: actionlint + 인용 검사, 재시도 시 이전 메시지를 고치지 않고 새 메시지로 오류 전달
   - 확인: 가짜 LLM으로 인용 실패 → 2회차에 오류 메시지 수신, 이전 메시지는 그대로인 pytest
-- [x] **T20 변환 보고서**: 변환 항목과 출처, TODO, 미변환 항목과 이유, 등록할 secret, 검증 결과(시도 횟수)
+- [x] **T20 변환 보고서**: 변환 항목과 출처, TODO, 미변환 항목과 이유, 등록해야 할 secret, 검증 결과(시도 횟수)
   - 확인: convert 출력 보고서에 다섯 항목 제목이 모두 있음
 - [x] **T21 Shared Library `--lib`**: `vars/`·`src/` 읽기, 인용 `SL파일:줄`, 소스가 없으면 TODO
   - 확인: `tests/fixtures/shared-lib/vars/*.groovy`를 쓰는 Jenkinsfile 변환 결과의 인용에 `vars/…:N`이 있음
@@ -138,6 +138,12 @@ SERVICE.md 13절을 작업 단위로 나눈 목록입니다. 한 번에 하나�
   - 원인: 가이드에는 Declarative `agent { kubernetes { } }`만 있어, 모델이 Scripted pod template 안의 stage를 docker runner job으로 바꿈(평가 conv-008 실패 유형)
   - 확인: 별도로 만든 podTemplate Jenkinsfile(평가셋 아님) 변환 2회 모두 job 1개(`standard`)와 TODO 주석, pytest 697 통과, RAG recall@3 0.91(20/22)
 
+- [x] **T41k 인용 오류 안내 보강과 보고서 항목 이름**: 재평가에서 남은 pr 실패 정리
+  - 가이드 줄만 인용해 실패하면 "가이드 줄은 두고 원본 줄을 함께 인용"하라고 안내. 원본 줄만 인용한 안내에도 "원본 줄은 그대로 두고"를 넣고, 넣을 citations 항목(같은 `yaml_path` + 가이드 줄)을 예로 적음. 판정 기준은 그대로
+  - 안내할 가이드 줄은 `shell: cmd`처럼 "필드: 값"이 있는 줄을 먼저 찾음(`cmd`만 찾으면 `sh 'cmd'` 줄이 먼저 나옴)
+  - 변환 보고서 항목 `등록할 secret` → `등록해야 할 secret`(SERVICE.md 3.1절 문구)
+  - 확인: 가이드 줄만 인용·`shell` 안내 pytest, 재평가 pr-001 0/2 → 2/2
+
 - [x] **T49 LLM 생성 항목 단순화**: UI "LLM으로 생성"의 항목을 쉬운 것 20개(Maven, Gradle, Node.js, Python, Cron, Windows 라벨, SSH 배포, Docker 빌드 등)로 바꾸고, 생성 프롬프트를 단순한 Jenkinsfile 위주로(stage 2~4개, 15~50줄, Groovy 로직 없음) 고침. SERVICE.md 3.5절 반영
   - 확인: 항목 20개와 키워드 pytest, UI 테스트
 
@@ -157,19 +163,22 @@ SERVICE.md 13절을 작업 단위로 나눈 목록입니다. 한 번에 하나�
   - 확인: qa 10건 실행, 케이스별 판정과 사유 출력
 - [x] **T48 평가 리포트와 완료**: 유형별 통과율 리포트, "현재 단계" 갱신
   - 확인: `uv run j2a eval` 한 번으로 5개 유형 통과율 표가 출력됨
-  - 결과 (2026-12-11, Sonnet 4.5, 축소한 평가셋 27건, `eval/results/eval-20261211T051535Z.json`): 전체 24/27 (89%)
+  - 결과 (2026-12-11, Sonnet 4.5, 축소한 평가셋 27건): 전체 26/27 (96%)
 
     | 유형 | 통과 | 통과율 |
     |---|---|---|
-    | conversion | 4/5 | 80% |
+    | conversion | 5/5 | 100% |
     | qa | 10/10 | 100% |
-    | pr | 1/3 | 33% |
+    | pr | 2/3 | 67% |
     | refusal | 5/5 | 100% |
     | in_scope_edge | 4/4 | 100% |
 
+    - 전체 실행(`eval/results/eval-20261211T051535Z.json`): 24/27. 실패한 3건을 T41j·T41k 반영 뒤 다시 실행해 갱신: conv-008 2/2(`eval-20261211T052758Z.json`), pr-001 2/2(`eval-20261211T053354Z.json`), pr-004 0/2(`eval-20261211T053554Z.json`)
     - 첫 평가(`eval-20261211T024316Z.json`, 34건)는 전체 22/34(65%), conversion 2/9, pr 2/6이었음
-    - T41i(인용 오류에 가이드 줄 안내)까지 반영한 코드로 실행. T41j(Scripted `podTemplate` 규칙)는 반영 전
-  - 실패 원인
-    - conv-008: Scripted `podTemplate` 안의 stage를 docker runner job으로 만들어 `runs-on` 라벨이 하나 더 생김. 가이드에 Scripted 형태가 없었음 → T41j로 가이드 보충(평가는 반영 전)
-    - pr-001(conv-001의 Jenkinsfile), pr-004: 변환이 인용 검사를 3회 통과하지 못해 승인 화면까지 가지 않음(명세대로 종료). `if: always()`·`if: success()`·`shell`에 원본 줄만 인용 → 안내를 받으면 가이드 줄만 인용 → 다시 원본 줄만 인용하며 오감. 가이드 줄만 인용했을 때의 오류 문구("기본값"만 쓸 수 있음)가 원본 줄도 함께 인용하라고 알려 주지 않음
-    - pr-004는 평가셋 축소 때 지운 conv-007을 `jenkinsfile_from`으로 가리켜 실행 오류가 남. 지운 케이스의 Jenkinsfile을 그대로 넣고 참조를 검사하는 pytest를 추가한 뒤 pr-004만 다시 실행(`eval-20261211T051919Z.json`): 0/2, 위와 같은 인용 원인
+  - 실패했다가 고친 원인
+    - conv-008: Scripted `podTemplate` 안의 stage를 docker runner job으로 만듦 → T41j(가이드 10·16절 보충)
+    - pr-001, pr-004의 변환: `if: always()`·`if: success()`·`shell`에 원본 줄만 인용 ↔ 가이드 줄만 인용을 오가며 3회 실패 → T41k(오류 문구 보강)
+    - pr-001: PR 본문에 `등록해야 할 secret`이 없음. 보고서 항목 이름이 `등록할 secret`으로 명세(3.1절) 문구와 달랐음 → T41k에서 명세 문구로 맞춤
+    - pr-004: 평가셋 축소 때 지운 conv-007을 `jenkinsfile_from`으로 가리켜 실행 오류 → 원래 Jenkinsfile을 그대로 넣고 참조 검사 pytest 추가
+  - 남은 실패
+    - pr-004: 제목만 고친 뒤(`edit`에 `pr_title`만) 수정 검증이 다시 돌기를 기대하지만, 명세(3.2절)는 yml을 고쳤을 때만 수정 검증을 다시 함. 케이스와 명세가 다름(앞서 코드는 그대로 두기로 결정). 변환·승인·PR 생성은 통과

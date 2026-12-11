@@ -141,7 +141,8 @@ def test_convert_shows_report_sections_and_downloads(ui_env):
     at = convert(start(), JENKINSFILE_MIN)
 
     text = all_text(at)
-    for section in ("변환 항목과 출처", "TODO", "미변환 항목과 이유", "등록할 secret", "검증 결과"):
+    sections = ("변환 항목과 출처", "TODO", "미변환 항목과 이유", "등록해야 할 secret", "검증 결과")
+    for section in sections:
         assert section in text
     assert "NEXUS_DEPLOY_USERNAME" in text
     labels = {d.label: d for d in at.get("download_button")}
