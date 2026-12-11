@@ -128,7 +128,7 @@
 | `search_internal_guide` | 사내 가이드를 Chroma에서 검색합니다. 결과에 `파일:줄`을 포함합니다. | Converter, QA |
 | `list_allowed_actions` | 쓸 수 있는 Action 목록(`uses`·용도·`source`)을 돌려줍니다. RAG가 아니라 `actions_allowlist.yaml`을 직접 읽습니다(6.3절). | Converter |
 | `search_github_docs` | docs.github.com 공식 검색 API로 GitHub 문서만 검색합니다. | QA |
-| `validate_workflow` | actionlint로 yml을 검증합니다. LLM tool로 등록하지 않습니다. | Validator (코드가 직접 호출) |
+| `validate_workflow` | actionlint로 yml을 검증합니다. LLM tool로 등록하지 않습니다. 가이드 allowlist에 있는 `uses`의 "action is too old" 오류는 무시합니다(가이드가 정한 버전이 기준). | Validator (코드가 직접 호출) |
 | GitHub MCP 쓰기: `create_branch`, `create_or_update_file`, `create_pull_request` | 브랜치 생성, yml 커밋, PR 생성 | PR Publisher (승인 후) |
 | GitHub MCP 읽기: `list_branches`, `get_file_contents` | 브랜치 이름 중복과 기존 파일 확인 | Human Review (승인 화면 준비) |
 | GitHub MCP 읽기: `pull_request_read`, `actions_list`, `actions_get` (선택) | 만든 PR과 워크플로 실행 상태 조회 | PR Publisher |
@@ -214,7 +214,7 @@ START → [입력 마스킹] → [Guard] 주제·의도 판정
 |---|---|
 | 임베딩 차원 | 1024로 고정합니다. 바꾸면 전부 다시 색인해야 합니다. |
 | chunk 단위 | H2 섹션 하나가 chunk 하나입니다. 가이드가 섹션마다 따로 읽어도 이해되게 쓰여 있고, 가장 긴 섹션(9절 3,601자)도 Titan 입력 한도보다 훨씬 작기 때문입니다. |
-| top-k | 3입니다. 가이드가 16개 chunk뿐이라 3개로 충분합니다. |
+| top-k | 3입니다. 가이드가 17개 chunk뿐이라 3개로 충분합니다. |
 
 - **측정**: [eval/rag_samples.json](eval/rag_samples.json)(20문항, 16개 섹션을 모두 포함)으로 recall@3을 잽니다. **0.9 이상이면 통과**입니다.
   - 통과하지 못하면 놓친 질문의 섹션만 더 나눕니다. 표는 헤더 행을 반복해 행 묶음으로, 예시는 코드 블록 단위로 나눕니다.
@@ -245,11 +245,13 @@ yml의 각 값에는 아래 출처가 있어야 하며, 인용 검사기가 자�
 | `run` | 그 명령이 있는 Jenkinsfile/SL 줄. 명령을 변환했다면 가이드의 변환 규칙 줄. 명령 한 줄이 인용 줄에 그대로 있거나, 명령의 단어(영문·숫자·`_`)가 모두 인용한 줄들 어딘가에 있으면 근거로 인정합니다. 지우기·순서 바꾸기·가이드 규칙으로 바꾸기는 되고, 어느 인용 줄에도 없는 단어를 넣으면 안 됩니다. |
 | 그 밖의 필드 (`on`, `if`, `env`, `with`, `timeout-minutes`, `container`, `concurrency` 등) | Jenkinsfile 줄이나 가이드 규칙 줄을 하나 이상 인용합니다. 원본에 없는 값은 가이드에 "기본값"으로 적힌 것(예: 트리거 기본값)만 쓸 수 있습니다. 가이드 규칙에 `<자리표시자>`(예: `refs/heads/<브랜치>`)가 있으면, 그 자리에 인용한 원본 줄의 값을 넣은 것만 근거로 인정합니다. `&&`·`\|\|`로 이은 조건은 부분마다 근거가 있어야 합니다. |
 | `GITHUB_TOKEN`, `github.*` | 검사기에 고정된 예외입니다. |
+| `jobs.<id>.needs` | 같은 yml에 있는 job id만 가리키면 인용 예외입니다. yml 구조에서 나온 값이라 원본·가이드 줄이 없습니다. 없는 job을 가리키면 다른 필드처럼 인용이 필요합니다. |
 | 승인 화면에서 사람이 고친 값 | 출처 근거 검사의 예외입니다. 결정자가 출처이며, 보고서와 PR 본문에 "사람이 수정한 값"으로 표시합니다. `uses` allowlist와 `secrets.*` 이름 규칙은 그대로 적용합니다(3.2절). |
 
 ### 6.2 인용 형식
 
 - `파일:줄` 하나로 통일합니다.
+- 인용의 `value`는 yml 값과 비교합니다. LLM이 여러 줄 값을 JSON 이스케이프를 한 번 더 한 채로 내면, 이스케이프를 한 번 푼 값으로 다시 비교합니다.
 
 ### 6.3 Action allowlist
 

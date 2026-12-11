@@ -108,14 +108,18 @@ SERVICE.md 13절을 작업 단위로 나눈 목록입니다. 한 번에 하나�
   - 확인: 가짜 모델 pytest 통과, 실제 UI에서 생성 → 변환까지 진행됨
 - [x] **T41b 개발용 샘플과 기준선 측정**: LLM 생성 Jenkinsfile 8개를 `data/dev_samples/`에 고정, `scripts/dev_measure.py`로 통과율·오류 종류별 건수 측정 (평가셋 미사용)
   - 확인: 기준선 숫자를 PR 본문에 기록
-- [ ] **T41c actionlint와 allowlist 충돌 수정**: allowlist에 있는 `uses`의 "action is too old" 오류만 무시
+- [x] **T41c actionlint와 allowlist 충돌 수정**: allowlist에 있는 `uses`의 "action is too old" 오류만 무시
   - 확인: 가이드대로 `upload-artifact@v3`를 쓴 yml이 통과하는 pytest, 다른 actionlint 오류는 그대로
-- [ ] **T41d 인용 검사기 보완**: 여러 줄 값 비교 원인 확인·수정, 같은 yml의 job만 가리키는 `needs` 인용 면제 (SERVICE.md 6.1절)
+- [x] **T41d 인용 검사기 보완**: 여러 줄 값 비교 원인 확인·수정, 같은 yml의 job만 가리키는 `needs` 인용 면제 (SERVICE.md 6.1절)
   - 확인: 정상·오류 케이스 pytest, 재측정
-- [ ] **T41e 가이드 보충**: 내장 변수·`$GITHUB_ENV`·artifact `name` 규칙, 16절 변환하지 않는 항목 추가(초안 → 사용자 확정), `j2a index`
+- [x] **T41e 가이드 보충**: 내장 변수·`$GITHUB_ENV`·artifact `name` 규칙, 16절 변환하지 않는 항목 추가(초안 → 사용자 확정), `j2a index`
   - 확인: 재측정
-- [ ] **T41f 재측정과 Converter 조정**: 남은 실패 원인별로 프롬프트 조정 (개발용 샘플로만 측정)
-  - 확인: 기준선 대비 통과율
+- [x] **T41f 재측정과 Converter 조정**: 남은 실패 원인별로 프롬프트 조정 (개발용 샘플로만 측정)
+  - 확인: 기준선 대비 통과율 → 통과 0/8 그대로, 첫 시도 오류 297 → 79건, 마지막 시도 오류 192 → 92건 (2026-12-11)
+- [ ] **T41g 남은 인용 실패 정리 (보류)**: 개발용 샘플 재측정에서 남은 원인. 개발 시간 문제로 평가(4단계) 뒤로 미룸
+  - 값 변환을 검사기가 확인하지 못함: `timeout(time: 1, unit: 'HOURS')` → `60`, 메시지 안의 Jenkins 변수를 17절대로 바꾼 값
+  - 여러 줄에 걸친 조건(`when { anyOf { branch ... } }`)의 근거 인용
+  - 원본 줄과 가이드 줄 중 하나만 인용(`if: always()`, `with.status`), 원본에 없는 step `name`
 
 ## M5. 4단계: 평가
 
