@@ -112,7 +112,7 @@ SERVICE.md 13절을 작업 단위로 나눈 목록입니다. 한 번에 하나�
   - 확인: 가이드대로 `upload-artifact@v3`를 쓴 yml이 통과하는 pytest, 다른 actionlint 오류는 그대로
 - [x] **T41d 인용 검사기 보완**: 여러 줄 값 비교 원인 확인·수정, 같은 yml의 job만 가리키는 `needs` 인용 면제 (SERVICE.md 6.1절)
   - 확인: 정상·오류 케이스 pytest, 재측정
-- [ ] **T41e 가이드 보충**: 내장 변수·`$GITHUB_ENV`·artifact `name` 규칙, 16절 변환하지 않는 항목 추가(초안 → 사용자 확정), `j2a index`
+- [x] **T41e 가이드 보충**: 내장 변수·`$GITHUB_ENV`·artifact `name` 규칙, 16절 변환하지 않는 항목 추가(초안 → 사용자 확정), `j2a index`
   - 확인: 재측정
 - [ ] **T41f 재측정과 Converter 조정**: 남은 실패 원인별로 프롬프트 조정 (개발용 샘플로만 측정)
   - 확인: 기준선 대비 통과율

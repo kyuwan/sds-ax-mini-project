@@ -431,3 +431,28 @@ Jenkinsfile에 `triggers`가 없을 때 쓰는 기본값입니다.
 | `emailext` 템플릿 | 사내 메일 Action은 템플릿을 지원하지 않습니다. |
 | 가이드 표에 없는 Jenkins 플러그인 step | 매핑 근거가 없습니다. |
 | Scripted Pipeline의 Groovy 로직 (`for`, `def`, `try/catch` 등) | 자주 쓰는 패턴이 아니면 변환하지 않습니다. |
+| `publishHTML`, `jacoco`, `recordIssues` 등 리포트 게시 플러그인 | 사내에 대응하는 Action이 없습니다. 리포트 파일이 필요하면 `actions/upload-artifact@v3`로 올리는 것을 검토합니다. |
+| `container('<이름>') { }` 블록 (Kubernetes pod 안의 컨테이너 전환) | 사내에 Kubernetes pod runner가 없습니다. |
+| `currentBuild.description`, `currentBuild.displayName` 변경 | Actions에는 실행 설명을 바꾸는 문법이 없습니다. |
+
+## 17. Jenkins 내장 변수와 환경 변수 설정
+
+Jenkinsfile에서 쓰는 Jenkins 내장 변수와 `env.X` 설정을 Actions로 바꾸는 규칙입니다.
+
+| Jenkins 변수 | Actions 식 (`if`, `with`, `env` 값) | `run` 셸 안의 변수 |
+|---|---|---|
+| `BUILD_NUMBER`, `BUILD_ID` | `${{ github.run_number }}` | `$GITHUB_RUN_NUMBER` |
+| `GIT_COMMIT` | `${{ github.sha }}` | `$GITHUB_SHA` |
+| `BRANCH_NAME`, `GIT_BRANCH` | `${{ github.ref_name }}` | `$GITHUB_REF_NAME` |
+| `JOB_NAME` | `${{ github.workflow }}` | `$GITHUB_WORKFLOW` |
+| `WORKSPACE` | `${{ github.workspace }}` | `$GITHUB_WORKSPACE` |
+| `BUILD_URL` | `${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}` | `$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID` |
+| `CHANGE_ID` (PR 번호) | `${{ github.event.pull_request.number }}` | 없음. 필요하면 step `env`로 넘깁니다. |
+| `currentBuild.result`, `currentBuild.currentResult` | `${{ job.status }}` | 없음 |
+
+- 표에 없는 Jenkins 내장 변수는 TODO로 남깁니다.
+- `script { env.<이름> = '<값>' }`은 step `- run: echo "<이름>=<값>" >> "$GITHUB_ENV"`로 바꿉니다. 다음 step부터 `${{ env.<이름> }}`이나 셸 변수 `$<이름>`으로 읽습니다.
+- `script { env.<이름> = sh(script: '<명령>', returnStdout: true).trim() }`은 `- run: echo "<이름>=$(<명령>)" >> "$GITHUB_ENV"`로 바꿉니다.
+- `script` 안에 `if`, `for`, `def` 같은 Groovy 로직이 섞여 있으면 변환하지 않고 TODO로 남깁니다(16절).
+- `stash name: '<이름>'`과 `unstash '<이름>'`은 `actions/upload-artifact@v3`와 `actions/download-artifact@v3`의 `with: { name: <이름> }`으로 바꿉니다.
+- **기본값**: `archiveArtifacts`처럼 원본에 이름이 없는 산출물을 올릴 때 `actions/upload-artifact@v3`의 `name`은 `artifact`입니다.

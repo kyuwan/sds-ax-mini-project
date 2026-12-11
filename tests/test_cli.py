@@ -37,7 +37,7 @@ def fake_embeddings(monkeypatch):
 def test_index_builds_and_reports(workspace, fake_embeddings):
     result = runner.invoke(app, ["index"])
     assert result.exit_code == 0, result.output
-    assert "chunk 16개" in result.output
+    assert "chunk 17개" in result.output
     assert "Action 18개" in result.output
     assert "추가 0개, 삭제 0개" in result.output
     assert (workspace / "chroma" / "manifest.json").is_file()
