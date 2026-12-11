@@ -129,6 +129,9 @@ SERVICE.md 13절을 작업 단위로 나눈 목록입니다. 한 번에 하나�
   - 여러 줄에 걸친 조건(`when { anyOf { branch ... } }`)의 근거 인용
   - 원본 줄과 가이드 줄 중 하나만 인용(`if: always()`, `with.status`), 원본에 없는 step `name`
 
+- [x] **T49 LLM 생성 항목 단순화**: UI "LLM으로 생성"의 항목을 쉬운 것 20개(Maven, Gradle, Node.js, Python, Cron, Windows 라벨, SSH 배포, Docker 빌드 등)로 바꾸고, 생성 프롬프트를 단순한 Jenkinsfile 위주로(stage 2~4개, 15~50줄, Groovy 로직 없음) 고침. SERVICE.md 3.5절 반영
+  - 확인: 항목 20개와 키워드 pytest, UI 테스트
+
 ## M5. 4단계: 평가
 
 - [x] **T42 RAG recall@3 측정**: `eval/rag_samples.json` 21문항 (17절 질문 추가), `j2a eval --rag` → recall@3 0.95 (20/21, 2026-12-11)

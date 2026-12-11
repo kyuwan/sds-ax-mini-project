@@ -507,7 +507,7 @@ def test_generate_mode_shows_description_options_and_request(ui_env):
     assert not at.exception
     assert "모의 프로젝트" in at.info[0].value and "테스트용 Jenkinsfile" in at.info[0].value
     pills = at.button_group(key="gen_features")
-    assert len(pills.options) == 10
+    assert len(pills.options) == 20
     assert at.text_area(key="gen_request")
     assert at.text_area(key="gen_text").value in ("", None)
 
@@ -516,17 +516,17 @@ def test_generate_fills_editor_and_convert_uses_it(ui_env, gen_model):
     model = gen_model(JENKINSFILE_MIN)
     converter = ui_env([[]])
     at = open_generate(start())
-    at.button_group(key="gen_features").set_value(["when_branch", "docker"])
+    at.button_group(key="gen_features").set_value(["when_branch", "docker_build"])
     at.text_area(key="gen_request").input(f"stage는 2개, 토큰 {FAKE_TOKEN}")
     at = at.button(key="gen_button").click().run()
 
     assert not at.exception
     assert at.text_area(key="gen_text").value.strip() == JENKINSFILE_MIN.strip()
     human = model.seen[0][1].content
-    assert "when 블록" in human and "Docker 이미지" in human and "stage는 2개" in human
+    assert "when { branch" in human and "docker build" in human and "stage는 2개" in human
     assert FAKE_TOKEN not in human  # 추가 요청은 마스킹한 뒤 LLM에 보낸다
     # 고른 항목이 결과에 없으면 경고만 한다
-    assert any("Docker 빌드·push" in w.value for w in at.warning)
+    assert any("Docker 이미지 빌드" in w.value for w in at.warning)
 
     at = at.button(key="convert_button").click().run()
     assert not at.exception
