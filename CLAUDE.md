@@ -3,7 +3,7 @@
 Jenkins → GitHub Actions 전환 Agent 프로젝트입니다. 서비스 명세는 [SERVICE.md](SERVICE.md)에 있습니다.
 명세와 코드가 다르면 명세를 따르고, 명세를 바꿀 때는 먼저 사용자에게 확인합니다.
 
-**현재 단계**: SERVICE.md 13절 4단계(평가)까지 완료. 평가 결과와 남은 개선은 TASKS.md T48·T41g에 있습니다. 지금 단계보다 뒤의 기능은 먼저 만들지 않습니다. 단계를 마치면 이 줄을 갱신합니다.
+**현재 단계**: SERVICE.md 13절 4단계(평가)까지 완료. 평가 결과는 TASKS.md T48, 평가 뒤 개선과 재평가는 T41g에 있습니다. 지금 단계보다 뒤의 기능은 먼저 만들지 않습니다. 단계를 마치면 이 줄을 갱신합니다.
 
 ## 작업 방식
 
@@ -72,9 +72,10 @@ src/j2a/
     nodes/           # guard, validator, human_review, pr_publisher
     agents/          # converter, qa (create_agent)
   prompts/           # guard.md, converter.md, qa.md, jenkinsfile_gen.md, qa_judge.md
-  evaluation/        # rag.py(recall@3), runner.py(2/3 규칙), conversion·scope·pr·qa 판정, fake_github.py
+  evaluation/        # rag.py(recall@3), runner.py(2/3 규칙), conversion·scope·pr·qa 판정, judges.py, fake_github.py
   cli.py             # Typer
 ui/app.py            # Streamlit (설정은 .streamlit/config.toml: localhost 전용)
+scripts/             # check_structured_output, check_github_tools, check_converter, dev_measure, make_dev_samples
 data/guide/          # 사내 전환 가이드 md (원본)
 data/dev_samples/    # 개선 측정용 Jenkinsfile (LLM 생성 후 고정, 평가셋과 분리), results/
 eval/                # eval_set.json, rag_samples.json, results/
@@ -129,6 +130,7 @@ tests/
   - 재시도할 때 이전 메시지를 편집하지 말고 새 메시지를 덧붙입니다. thinking을 쓰는 모델에서는 thinking 블록이 대화 앞부분과 묶여 있어 이전 턴을 고치면 400 오류가 납니다.
 - **인용 검사기와 allowlist**
   - 인용 검사기는 Chroma를 거치지 않고 파일을 직접 읽어 `파일:줄`을 확인합니다.
+  - 계산해서 바꾼 값(timeout 단위, cron 시간대)은 가이드 18절 표가 정합니다. 새 계산 규칙은 코드가 아니라 표에 줄을 더해 추가합니다(`value_rules.py`에는 계산 종류만 있음).
   - `actions_allowlist.yaml` 맨 위에는 생성에 쓴 md 해시를 기록합니다.
   - allowlist는 RAG로 검색하지 않습니다. Converter는 `list_allowed_actions` tool로 짧은 목록(`uses`·용도·`source`)을 조회하고, 검사기는 파일 전체를 읽습니다. 프롬프트에는 목록을 넣지 않습니다.
 

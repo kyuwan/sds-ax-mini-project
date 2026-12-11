@@ -33,7 +33,7 @@
   - 버전은 6·7절 표에 적힌 ref(태그나 브랜치)를 그대로 씁니다. 커밋 SHA는 쓰지 않습니다. 예: `@v2`
 - **워크플로 파일**
   - 위치는 `.github/workflows/`입니다.
-  - 파일 이름은 Jenkins job 이름을 소문자 kebab-case로 바꾼 것입니다. 예: `Build-And-Test` → `build-and-test.yml`
+  - 파일 이름은 전환을 요청할 때 정한 워크플로 이름입니다. 정하지 않으면 `ci.yml`입니다. 영문 소문자, 숫자, `-`만 씁니다. 예: `build-and-test.yml`
 
 ## 2. 사내 Runner 목록
 
