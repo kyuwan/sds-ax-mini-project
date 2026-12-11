@@ -67,6 +67,7 @@ _CONDITION_SPLIT = re.compile(r"&&|\|\|")
 _BLOCK_INDICATOR = re.compile(r"^[|>][-+]?[ \t]*\r?\n")
 _INDEX = re.compile(r"\[(\d+)\]")
 _TIMEOUT = re.compile(r"timeout\(\s*time:\s*(\d+)\s*,\s*unit:\s*['\"](HOURS|MINUTES|SECONDS)['\"]")
+_CRON = re.compile(r"cron\(\s*['\"]([^'\"]+)['\"]")
 _IDENT = re.compile(r"^[A-Za-z_][\w.]*$")
 _QUOTES = str.maketrans("", "", "'\"`")
 _BOOL_TAG = "tag:yaml.org,2002:bool"
@@ -435,6 +436,21 @@ def _timeout_supported(path: str, value: Any, origin_lines: list[str]) -> bool:
     return False
 
 
+def _cron_supported(path: str, value: Any, origin_lines: list[str]) -> bool:
+    """`cron('H 3 * * 1-5')`의 `H`를 0으로 바꾼 `schedule` 값인지 (가이드 9절).
+
+    필드 사이 공백 수는 따지지 않는다. 시간대를 바꾼 값은 인정하지 않는다.
+    """
+    if not path.endswith(".cron") or not isinstance(value, str):
+        return False
+    target = value.split()
+    for line in origin_lines:
+        for expr in _CRON.findall(line):
+            if expr.replace("H", "0").split() == target:
+                return True
+    return False
+
+
 def _runs_on_errors(doc: Mapping, labels: set[tuple[str, ...]]) -> list[str]:
     """job마다 `runs-on`이 가이드 Runner 목록의 라벨 배열과 같은지 본다.
 
@@ -622,8 +638,10 @@ def _collect(
             continue
         if _template_supported(value, group, sources, origin_files):
             continue
-        if _timeout_supported(path, value, origin_lines) or _substituted_supported(
-            value, origin_lines, var_rows
+        if (
+            _timeout_supported(path, value, origin_lines)
+            or _cron_supported(path, value, origin_lines)
+            or _substituted_supported(value, origin_lines, var_rows)
         ):
             continue
         errors.append(

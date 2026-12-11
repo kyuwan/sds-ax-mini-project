@@ -171,3 +171,40 @@ def test_run_shell_variable_without_jenkins_variable_fails():
 def test_top_level_name_is_not_evidence_checked():
     yml = "name: anything\n" + YML
     assert _check(("name", "anything", "Jenkinsfile:1"), yml=yml) == []
+
+
+# --- cron H → 0 ---
+
+CRON_JENKINSFILE_LINE = "  triggers { cron('H 3 * * 1-5') }"
+
+
+def _cron_check(value: str, *sources: str):
+    jenkinsfile = JENKINSFILE.replace("  stages {\n", CRON_JENKINSFILE_LINE + "\n  stages {\n", 1)
+    yml = YML.replace("on: push\n", f"on:\n  schedule:\n    - cron: '{value}'\n", 1)
+    result = ConvertResult(
+        workflow_yaml=yml,
+        citations=[
+            Citation(yaml_path="on.schedule[0].cron", value=value, source=s) for s in sources
+        ],
+        todos=[],
+        unconverted=[],
+        secrets_to_register=[],
+    )
+    return [
+        e for e in check_citation_lines(result, jenkinsfile, GUIDE_DIR, ROOT) if "on.schedule" in e
+    ]
+
+
+def test_cron_h_replaced_with_zero_passes():
+    guide = f"{GUIDE}:{_line_of('triggers { cron(')}"
+    assert _cron_check("0 3 * * 1-5", "Jenkinsfile:4", guide) == []
+
+
+def test_cron_other_value_fails():
+    guide = f"{GUIDE}:{_line_of('triggers { cron(')}"
+    assert _cron_check("0 18 * * 0-4", "Jenkinsfile:4", guide)
+
+
+def test_cron_guide_line_alone_fails():
+    guide = f"{GUIDE}:{_line_of('triggers { cron(')}"
+    assert _cron_check("0 3 * * 1-5", guide)
