@@ -45,10 +45,11 @@ from j2a.yaml_lines import annotate
 DEFAULT_NAME = "ci"
 PASTE = "붙여넣기"
 UPLOAD = "업로드"
+PANEL_HEIGHT = 560  # 원본 Jenkinsfile·워크플로 yml 패널 높이(px). 넘치면 안에서 스크롤
 YAML_TABLE_CSS = """
 <style>
-.j2a-yml-wrap { background: #fff; border: 1px solid #D5DBE4; border-radius: 4px;
-  padding: 0.5rem 0; overflow-x: auto; }
+.j2a-yml-wrap { background: #fff; border: 1px solid #D5DBE4; border-radius: 0.5rem;
+  padding: 0 0 0.5rem; overflow-x: auto; box-sizing: border-box; }
 /* 근거 칸이 긴 yml 줄에 밀려 화면 밖으로 나가지 않게 칸 너비를 고정하고 코드는 줄바꿈한다 */
 .j2a-yml { border-collapse: collapse; width: 100%; table-layout: fixed;
   font-family: ui-monospace, monospace; font-size: 0.82rem; }
@@ -144,10 +145,11 @@ def _cite_badge(source: str) -> str:
     return f'<span class="cite">{text}</span>'
 
 
-def yaml_table(yml: str, citations) -> tuple[str, list]:
+def yaml_table(yml: str, citations, height: int | None = None) -> tuple[str, list]:
     """yml 줄마다 출처를 붙인 HTML 표. (HTML, 줄을 찾지 못한 인용).
 
-    근거는 줄 오른쪽 칸에 초록 배지(`파일:줄`)로 하나씩 보인다.
+    근거는 줄 오른쪽 칸에 초록 배지(`파일:줄`)로 하나씩 보인다. height(px)를 주면 그 높이로
+    고정하고 안에서 스크롤한다(머리글은 고정).
     """
     rows, unplaced = annotate(yml, citations)
     head = '<tr><th class="no">줄</th><th>yml</th><th class="src">근거 (파일:줄)</th></tr>'
@@ -159,8 +161,9 @@ def yaml_table(yml: str, citations) -> tuple[str, list]:
         "</tr>"
         for row in rows
     )
+    style = f' style="height: {height}px; overflow-y: auto;"' if height else ""
     table = (
-        f'<div class="j2a-yml-wrap"><table class="j2a-yml">'
+        f'<div class="j2a-yml-wrap"{style}><table class="j2a-yml">'
         f"<thead>{head}</thead><tbody>{body}</tbody></table></div>"
     )
     return YAML_TABLE_CSS + table, unplaced
@@ -173,17 +176,38 @@ def show_convert_result(out: dict, key: str = "convert") -> None:
     else:
         st.error("검증을 3회 시도했지만 통과하지 못했습니다. 이 결과는 PR로 만들 수 없습니다.")
 
-    left, right = st.columns([2, 3])  # yml 표(근거 칸 포함)에 더 넓은 자리를 준다
-    with left:
+    name = out.get("name") or DEFAULT_NAME
+    ratio = [2, 3]  # yml 표(근거 칸 포함)에 더 넓은 자리를 준다
+    # 머리글 줄과 본문 줄을 따로 두어 두 패널의 시작 위치와 높이를 맞춘다
+    head_left, head_right = st.columns(ratio, vertical_alignment="bottom")
+    with head_left:
         st.subheader("원본 Jenkinsfile")
-        st.code(out["jenkinsfile"], language="groovy", line_numbers=True)
+    with head_right:
+        title_col, button_col = st.columns([3, 1], vertical_alignment="bottom")
+        with title_col:
+            st.subheader(
+                "워크플로 yml" if out["passed"] else "마지막 yml (검증 실패)",
+                help="각 줄 오른쪽 '근거' 칸의 초록 배지가 그 줄의 출처(`파일:줄`)입니다.",
+            )
+        with button_col:
+            st.download_button(
+                "yml 다운로드",
+                data=out["yaml"] or "",
+                file_name=f"{name}.yml",
+                mime="text/yaml",
+                disabled=not out["passed"],
+                icon=":material/download:",
+                width="stretch",
+                key=f"{key}_download_yml",
+            )
+    left, right = st.columns(ratio)
+    with left:
+        st.code(out["jenkinsfile"], language="groovy", line_numbers=True, height=PANEL_HEIGHT)
     with right:
-        st.subheader("워크플로 yml" if out["passed"] else "마지막 yml (검증 실패)")
         if out["yaml"] is None:
             st.info("yml이 없습니다.")
         else:
-            st.caption("각 줄 오른쪽 '근거' 칸의 초록 배지가 그 줄의 출처(`파일:줄`)입니다.")
-            table, unplaced = yaml_table(out["yaml"], out["citations"])
+            table, unplaced = yaml_table(out["yaml"], out["citations"], height=PANEL_HEIGHT)
             st.html(table)
             if unplaced:
                 st.caption("줄을 찾지 못한 인용")
@@ -191,27 +215,34 @@ def show_convert_result(out: dict, key: str = "convert") -> None:
                     "\n".join(f"- `{mask(c.yaml_path)}` → `{mask(c.source)}`" for c in unplaced)
                 )
 
-    name = out.get("name") or DEFAULT_NAME
-    col_yml, col_report, _ = st.columns([1, 1, 3])
-    with col_yml:
-        st.download_button(
-            "yml 다운로드",
-            data=out["yaml"] or "",
-            file_name=f"{name}.yml",
-            mime="text/yaml",
-            disabled=not out["passed"],
-            key=f"{key}_download_yml",
-        )
-    with col_report:
-        st.download_button(
-            "보고서 다운로드",
-            data=out["report"] + "\n",
-            file_name=f"{name}.report.md",
-            mime="text/markdown",
-            key=f"{key}_download_report",
-        )
-    st.divider()
-    st.markdown(out["report"])
+    with st.container(border=True):
+        title_col, button_col = st.columns([5, 1], vertical_alignment="center")
+        with title_col:
+            st.subheader("변환 보고서")
+        with button_col:
+            st.download_button(
+                "보고서 다운로드",
+                data=out["report"] + "\n",
+                file_name=f"{name}.report.md",
+                mime="text/markdown",
+                icon=":material/download:",
+                width="stretch",
+                key=f"{key}_download_report",
+            )
+        st.markdown(report_body(out["report"]))
+
+
+def report_body(report: str) -> str:
+    """화면용 보고서 본문. 위에 '변환 보고서' 머리글이 있으므로 맨 앞 # 제목은 빼거나 낮춘다.
+
+    다운로드 파일은 원문 그대로 둔다.
+    """
+    first, _, rest = report.partition("\n")
+    if first.strip() == "# 변환 보고서":
+        return rest
+    if first.startswith("# "):
+        return f"**{first[2:]}**\n{rest}"
+    return report
 
 
 def jenkinsfile_input() -> tuple[str, str]:
