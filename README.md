@@ -61,6 +61,7 @@ uv run j2a convert Jenkinsfile --lib ./shared-lib -o ci.yml   # Shared Library �
 - 가이드에 근거가 없는 부분은 `# TODO(j2a): ...` 주석으로 남기고, 보고서의 "미변환 항목"에 적습니다.
 - 보고서에는 줄별 출처, TODO, 등록해야 할 secret, 검증 결과가 있습니다.
 - 검증(actionlint, 인용 검사)을 3번 시도해도 통과하지 못하면 yml을 저장하지 않고 종료 코드 1로 끝납니다.
+  - 이때도 `-o`를 줬다면 보고서(`<이름>.report.md`)는 저장되어, 마지막 검증 오류를 볼 수 있습니다.
 
 ### pr: 승인을 받아 PR 만들기
 
