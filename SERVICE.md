@@ -272,6 +272,8 @@ yml의 각 값에는 아래 출처가 있어야 하며, 인용 검사기가 자�
 
 ## 8. 평가 (eval_set.json)
 
+- **개발용 샘플과의 분리**: Converter·가이드·검사기를 고치는 동안의 측정은 `data/dev_samples/`(UI "LLM으로 생성"으로 만들어 고정한 Jenkinsfile)로만 합니다. `scripts/dev_measure.py`가 샘플마다 변환해 통과 여부와 오류 종류별 건수를 셉니다(결과는 `data/dev_samples/results/`, 커밋하지 않음). `eval_set.json`은 이 측정에 쓰지 않습니다.
+
 ### 8.1 케이스 유형과 판정
 
 | type | 내용 | 통과 기준 | 판정 방법 |
