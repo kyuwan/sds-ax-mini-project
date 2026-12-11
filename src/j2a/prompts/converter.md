@@ -46,7 +46,8 @@
       - `post { failure { ... } }` 안의 step에 붙인 `if: failure()`: `failure {`가 있는 Jenkinsfile 줄 + 9절 `post { failure { } }` 줄
       - `options { disableConcurrentBuilds() }`에서 나온 `concurrency.cancel-in-progress: false`: 그 Jenkinsfile 줄 + 9절 해당 줄
       - `slackSend`에서 나온 `with.status: ${{ job.status }}`: `slackSend` Jenkinsfile 줄 + 13절 해당 줄
-      - `options { timeout(...) }`에서 나온 `timeout-minutes`: 그 Jenkinsfile 줄 + 9절 해당 줄
+      - `options { timeout(...) }`에서 나온 `timeout-minutes`: 그 Jenkinsfile 줄 + 9절 해당 줄. 단위가 `MINUTES`가 아니면 18절 표대로 분으로 바꾸고 18절 표 줄을 인용한다.
+      - `triggers { cron(...) }`에서 나온 `cron`: 18절 표대로 `H`를 0으로, KST 시각을 UTC로 바꾸고 그 Jenkinsfile 줄 + 18절 표 줄을 인용한다.
     - 인용한 줄 중 하나에는 값(또는 값의 일부)이 글자 그대로 있어야 한다. step `name`은 stage 이름을 그대로 쓰고 `stage('…')` 줄을 인용한다. stage에서 나오지 않은 step(`post` 알림, `echo`, 추가한 checkout 등)에는 `name`을 쓰지 않는다. 이름을 지어내지 않는다.
 - `GITHUB_TOKEN`과 `github.*` 값은 인용하지 않아도 된다. 같은 yml의 job id만 가리키는 `needs`도 인용하지 않아도 된다.
 - `yaml_path`의 배열 번호는 최종 yml 기준으로 0부터 센다. step을 넣거나 빼면 뒤 step의 인용 번호도 고친다.
