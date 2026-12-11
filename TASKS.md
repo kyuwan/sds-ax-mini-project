@@ -110,7 +110,7 @@ SERVICE.md 13절을 작업 단위로 나눈 목록입니다. 한 번에 하나�
   - 확인: 기준선 숫자를 PR 본문에 기록
 - [x] **T41c actionlint와 allowlist 충돌 수정**: allowlist에 있는 `uses`의 "action is too old" 오류만 무시
   - 확인: 가이드대로 `upload-artifact@v3`를 쓴 yml이 통과하는 pytest, 다른 actionlint 오류는 그대로
-- [ ] **T41d 인용 검사기 보완**: 여러 줄 값 비교 원인 확인·수정, 같은 yml의 job만 가리키는 `needs` 인용 면제 (SERVICE.md 6.1절)
+- [x] **T41d 인용 검사기 보완**: 여러 줄 값 비교 원인 확인·수정, 같은 yml의 job만 가리키는 `needs` 인용 면제 (SERVICE.md 6.1절)
   - 확인: 정상·오류 케이스 pytest, 재측정
 - [ ] **T41e 가이드 보충**: 내장 변수·`$GITHUB_ENV`·artifact `name` 규칙, 16절 변환하지 않는 항목 추가(초안 → 사용자 확정), `j2a index`
   - 확인: 재측정

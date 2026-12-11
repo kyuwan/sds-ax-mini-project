@@ -542,3 +542,55 @@ def test_run_with_new_word_fails():
 def test_run_tokens_ignore_secret_and_github_expressions():
     run = "make build ${{ secrets.API_TOKEN }} ${{ github.sha }}"
     assert _check_run(run, "Jenkinsfile:6") == []
+
+
+# --- T41d: 이스케이프가 한 번 더 된 여러 줄 값, needs 면제 ---
+
+
+def test_double_escaped_multiline_value_matches():
+    # LLM이 여러 줄 값을 JSON 이스케이프를 한 번 더 해서 내도 같은 값으로 본다
+    value = json.dumps("make build\nmake test")[1:-1]
+    assert "\n" not in value and "\\n" in value  # 줄바꿈이 역슬래시와 n 두 글자로 바뀜
+    assert _check(("jobs.build.steps[2].run", value, "Jenkinsfile:11")) == []
+
+
+def test_escaped_value_that_differs_still_fails():
+    value = json.dumps("make build\nmake deploy")[1:-1]
+    errors = _check(("jobs.build.steps[2].run", value, "Jenkinsfile:11"))
+    assert len(errors) == 1 and "yml의 값과 다릅니다" in errors[0]
+
+
+YML_NEEDS = (
+    YML_T18
+    + """\
+  notify:
+    needs: [build]
+    runs-on: [self-hosted, linux, x64, standard]
+    steps:
+      - run: make build
+"""
+)
+NEEDS_CITES = {
+    "jobs.notify.runs-on": CITES_T18["jobs.build.runs-on"],
+    "jobs.notify.steps[0].run": CITES_T18["jobs.build.steps[1].run"],
+}
+
+
+def test_needs_to_job_in_same_yml_needs_no_citation():
+    assert _rules(yml=YML_NEEDS, changes=NEEDS_CITES) == []
+
+
+def test_needs_with_unrelated_citation_is_not_an_error():
+    changes = {**NEEDS_CITES, "jobs.notify.needs[0]": ("build", _g(_line_of("## 12.")))}
+    assert _rules(yml=YML_NEEDS, changes=changes) == []
+
+
+def test_needs_scalar_to_job_passes():
+    yml = YML_NEEDS.replace("needs: [build]", "needs: build")
+    assert _rules(yml=yml, changes=NEEDS_CITES) == []
+
+
+def test_needs_to_unknown_job_still_needs_citation():
+    yml = YML_NEEDS.replace("needs: [build]", "needs: [deploy]")
+    errors = _rules(yml=yml, changes=NEEDS_CITES)
+    assert errors == ["jobs.notify.needs[0]: 인용이 없습니다. 이 값의 근거 `파일:줄`을 인용하세요."]

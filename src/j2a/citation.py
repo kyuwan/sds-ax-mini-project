@@ -8,7 +8,9 @@ Converter가 낸 `citations`를 코드로 검사한다. Chroma를 거치지 않�
      또는 가이드 폴더에 실제로 있는 md인지. SL 파일은 규칙상 Jenkinsfile과 같은 원본이다.
      그 밖의 경로는 읽지 않는다 (경로 조작으로 다른 파일을 읽지 못하게).
   3. 줄: 1 이상, 파일 줄 수 이하인지
-  4. yml 경로: `yaml_path`가 yml에 있고, 그 위치의 값이 `value`와 같은지
+  4. yml 경로: `yaml_path`가 yml에 있고, 그 위치의 값이 `value`와 같은지.
+     LLM이 여러 줄 값을 JSON 이스케이프를 한 번 더 한 채로(줄바꿈이 역슬래시와 n 두 글자로)
+     내는 일이 있어, 그대로 다르면 이스케이프를 한 번 풀어서 다시 비교한다.
   5. 근거(느슨한 기준, 경로 단위): 같은 경로의 인용 줄 중 하나라도 값의 조각(스칼라, 목록 원소,
      여러 줄 문자열의 각 줄) 하나를 담고 있으면 통과. 한 인용은 출처를, 다른 인용은 근거를
      보일 수 있다. `secrets.*` 값은 이름 규칙(아래)으로 판정하므로 근거 검사를 하지 않는다.
@@ -18,7 +20,8 @@ Converter가 낸 `citations`를 코드로 검사한다. Chroma를 거치지 않�
      인용한 원본 줄의 값을 넣으면 yml 값이 되는 경우. `&&`·`||` 조건은 부분마다 본다.
 
 (2) 필드별 규칙 (`check_field_rules`, SERVICE.md 6.1절)
-  - 예외: `${{ github.* }}`, `${{ secrets.GITHUB_TOKEN }}` 식으로만 된 값, 최상위 `name`
+  - 예외: `${{ github.* }}`, `${{ secrets.GITHUB_TOKEN }}` 식으로만 된 값, 최상위 `name`,
+    같은 yml의 job id만 가리키는 `jobs.<id>.needs` (yml 구조에서 나온 값이라 원본 근거가 없다)
   - 인용 누락: 예외가 아닌 yml 값은 모두 인용이 있어야 한다.
     스칼라 목록은 목록 경로 인용으로 충분하다.
   - `secrets.*`: 가이드 인용이 하나 이상 있고, 이름이 공용 secret이거나 Jenkinsfile
@@ -29,6 +32,7 @@ Converter가 낸 `citations`를 코드로 검사한다. Chroma를 거치지 않�
   - 그 밖: 원본(Jenkinsfile, SL) 인용이 있거나, 가이드의 "기본값" 줄을 인용해야 한다.
 """
 
+import json
 import re
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
@@ -164,7 +168,25 @@ def resolve_path(doc: Any, path: str) -> tuple[bool, Any]:
     return True, node
 
 
+def _unescaped(value: str) -> str | None:
+    """JSON 문자열 이스케이프를 한 번 푼 값. 풀 것이 없거나 형식이 맞지 않으면 None."""
+    if "\\" not in value:
+        return None
+    try:
+        decoded = json.loads(f'"{value}"')
+    except ValueError:
+        return None
+    return decoded if isinstance(decoded, str) and decoded != value else None
+
+
 def _same_value(node: Any, value: str) -> bool:
+    if _same_value_once(node, value):
+        return True
+    decoded = _unescaped(value)
+    return decoded is not None and _same_value_once(node, decoded)
+
+
+def _same_value_once(node: Any, value: str) -> bool:
     if node is None:
         return _norm(value) in _NULL_TEXTS
     if not isinstance(node, (Mapping, list)):
@@ -199,6 +221,20 @@ def _walk(
             yield from _walk(value, f"{path}[{i}]", field, owner)
     elif path:
         yield _Leaf(path, node, field, list_path)
+
+
+_NEEDS_PATH = re.compile(r"^jobs\.[^.\[\]]+\.needs(\[\d+\])?$")
+
+
+def is_job_needs(doc: Any, path: str, value: Any) -> bool:
+    """`jobs.<id>.needs` 값이 모두 같은 yml의 job id인지 본다 (인용 면제, SERVICE.md 6.1절)."""
+    if not _NEEDS_PATH.match(path):
+        return False
+    jobs = doc.get("jobs") if isinstance(doc, Mapping) else None
+    if not isinstance(jobs, Mapping):
+        return False
+    values = value if isinstance(value, list) else [value]
+    return bool(values) and all(isinstance(v, str) and v in jobs for v in values)
 
 
 # --- 인용 가능한 파일 ---------------------------------------------------------
@@ -394,6 +430,8 @@ def _collect(
         by_path.setdefault(c.yaml_path, []).append(c)
     for path, group in by_path.items():
         value = resolve_path(doc, path)[1]
+        if is_job_needs(doc, path, value):
+            continue
         pieces = _pieces(value)
         lines = [_norm(sources[c.file][c.line - 1]) for c in group]
         if not pieces or any(p in line for p in pieces for line in lines):
@@ -494,6 +532,8 @@ def check_field_rules(
     errors: list[str] = []
     for leaf in _walk(doc):
         if leaf.path == "name" or _is_exempt_value(leaf.value):
+            continue
+        if is_job_needs(doc, leaf.path, leaf.value):
             continue
         cites = by_path.get(leaf.path, []) + by_path.get(leaf.list_path or "", [])
         if not cites:
