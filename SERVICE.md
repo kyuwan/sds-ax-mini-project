@@ -84,7 +84,13 @@
 
 - 화면에 표시하는 모든 내용은 마스킹을 거칩니다.
 - **LLM으로 생성** (테스트 데이터용): 이 서비스는 모의 프로젝트이므로, 변환을 시험할 Jenkinsfile을 손쉽게 만들 수 있게 합니다. UI 전용이며 CLI 명령은 두지 않습니다.
-  - 포함할 항목을 여러 개 고르고(Maven·Gradle·Node 빌드와 캐시, `withCredentials`와 secret, `parallel`·`matrix`, `when`·branch 조건, `post` 알림, artifact 업로드, Docker 빌드·push, `timeout`·`retry`, 가이드에 매핑이 없는 문법, Shared Library 호출), 추가 요청을 적어 [생성]을 누르면 LLM이 Declarative Jenkinsfile 하나를 만듭니다.
+  - 포함할 항목을 여러 개 고르고 추가 요청을 적어 [생성]을 누르면 LLM이 Declarative Jenkinsfile 하나를 만듭니다. 항목은 자주 쓰는 쉬운 것 20개입니다.
+    - 빌드: Java + Maven, Java + Gradle, Node.js, Python, JDK 버전 지정
+    - 실행 환경: Windows 라벨, Docker agent, 환경 변수
+    - 트리거·옵션: Cron 정기 실행, 빌드 파라미터, 실행 시간 제한, 동시 실행 금지, 브랜치 조건
+    - 결과물: JUnit 테스트 결과, 빌드 결과물 보관, 병렬 테스트
+    - 배포·알림: Docker 이미지 빌드, SSH 배포, 자격 증명 사용, 실패 시 알림
+  - 결과는 단순하게 만듭니다(stage 2~4개, 보통 15~50줄). Groovy 로직, Scripted Pipeline, Shared Library처럼 복잡한 문법은 추가 요청에 있을 때만 넣습니다.
   - 구조화 출력 LLM을 한 번 부릅니다(Guard와 같은 방식). 의도가 정해진 요청이라 Guard는 거치지 않습니다. 사내 가이드·RAG는 쓰지 않습니다(가이드에 맞춘 쉬운 입력만 나오지 않게).
   - 추가 요청은 LLM에 보내기 전에, 생성 결과는 화면에 내보내기 전에 마스킹합니다.
   - 결과는 코드로 검사합니다. 형태(`pipeline {`로 시작, 중괄호 짝, 길이 한도)가 맞지 않으면 오류로 보여 주고 쓰지 않습니다. 고른 항목의 키워드가 결과에 없으면 경고만 보여 줍니다.

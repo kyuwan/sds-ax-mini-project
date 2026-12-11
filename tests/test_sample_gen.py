@@ -38,9 +38,9 @@ def reply(text: str = GOOD, notes: str = "빌드와 알림을 넣었습니다.")
     return GeneratedJenkinsfile(jenkinsfile=text, notes=notes)
 
 
-def test_ten_features_with_unique_ids():
-    assert len(FEATURES) == 10
-    assert len({f.id for f in FEATURES}) == 10
+def test_twenty_features_with_unique_ids():
+    assert len(FEATURES) == 20
+    assert len({f.id for f in FEATURES}) == 20
 
 
 def test_structured_output_uses_same_method_as_guard():
@@ -52,11 +52,11 @@ def test_structured_output_uses_same_method_as_guard():
 
 def test_selected_features_and_masked_request_reach_llm():
     model = FakeGuardModel(reply())
-    generate_jenkinsfile(["parallel_matrix", "docker"], f"Gradle로, 토큰 {FAKE_TOKEN}", model=model)
+    generate_jenkinsfile(["parallel", "docker_build"], f"Gradle로, 토큰 {FAKE_TOKEN}", model=model)
     system, human = model.seen[0]
     assert "테스트용 Jenkinsfile" in system.content
-    assert "parallel stage 또는 matrix" in human.content
-    assert "Docker 이미지" in human.content
+    assert "parallel 블록" in human.content
+    assert "docker build" in human.content
     assert "Gradle로" in human.content
     assert FAKE_TOKEN not in human.content
 
@@ -74,25 +74,35 @@ def test_result_is_masked():
 
 def test_missing_features_are_warnings_not_errors():
     result = generate_jenkinsfile(
-        ["credentials", "post", "docker", "shared_lib"], model=FakeGuardModel(reply())
+        ["credentials", "notify", "docker_build", "cron"], model=FakeGuardModel(reply())
     )
-    assert result.missing == ["Docker 빌드·push", "Shared Library 호출"]
+    assert result.missing == ["Docker 이미지 빌드", "Cron 정기 실행"]
     assert result.jenkinsfile.startswith("pipeline {")
 
 
 @pytest.mark.parametrize(
     "feature, text",
     [
-        ("build_cache", "sh './gradlew build'"),
-        ("credentials", "environment { T = credentials('x') }"),
-        ("parallel_matrix", "matrix {"),
+        ("maven", "sh 'mvn -B package'"),
+        ("gradle", "sh './gradlew build'"),
+        ("node", "sh 'npm ci'"),
+        ("python", "sh 'pytest tests'"),
+        ("jdk", "tools { jdk 'jdk21' }"),
+        ("windows", "agent { label 'windows' }"),
+        ("docker_agent", "agent { docker { image 'node:20' } }"),
+        ("env", "environment { APP = 'web' }"),
+        ("cron", "triggers { cron('H 2 * * *') }"),
+        ("parameters", "parameters { string(name: 'X') }"),
+        ("timeout", "options { timeout(time: 10, unit: 'MINUTES') }"),
+        ("no_concurrent", "options { disableConcurrentBuilds() }"),
         ("when_branch", "when { branch 'main' }"),
-        ("post", "post {"),
+        ("junit", "junit 'reports/*.xml'"),
         ("artifact", "archiveArtifacts artifacts: 'a.jar'"),
-        ("docker", "sh 'docker build .'"),
-        ("timeout_retry", "retry(3) { sh 'x' }"),
-        ("unmapped", "lock('res') { sh 'x' }"),
-        ("shared_lib", "@Library('lib') _"),
+        ("parallel", "parallel {"),
+        ("docker_build", "sh 'docker build -t app .'"),
+        ("ssh_deploy", "sshagent(['deploy-key']) { sh 'scp app.jar web:/opt' }"),
+        ("credentials", "environment { T = credentials('x') }"),
+        ("notify", "post {"),
     ],
 )
 def test_feature_keywords(feature, text):

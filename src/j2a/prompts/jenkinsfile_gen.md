@@ -6,9 +6,14 @@
 - Declarative Pipeline Jenkinsfile **하나**를 만든다. 최상위는 `pipeline { ... }` 블록이다.
   - `pipeline {` 앞에는 `@Library(...) _` 줄, `import` 줄, 주석만 올 수 있다.
 - "반드시 넣을 항목"에 적힌 내용을 **모두** 넣는다. 항목마다 실제 Jenkins 문법으로, 그 항목임을 알아볼 수 있게 쓴다.
-- 실제 팀이 쓸 법한 자연스러운 파이프라인으로 만든다. stage 이름, 명령, 경로는 그럴듯한 가상 값으로 채운다.
-- 항목이 적으면 checkout, 빌드, 테스트 정도의 기본 stage를 곁들인다. 길이는 보통 40~150줄이다.
-- 고르지 않은 항목의 문법은 넣지 않는다. 특히 `@Library`(Shared Library)는 그 항목을 골랐을 때만 넣는다.
+- **단순하게** 만든다. 변환을 시험하기 쉬운 짧은 예제가 목적이다.
+  - 고른 항목을 넣는 데 필요한 것만 쓴다. stage는 2~4개, 길이는 보통 15~50줄이다.
+  - 항목마다 가장 흔한 기본 문법 하나로 쓴다. 같은 항목을 여러 방식으로 반복하지 않는다.
+  - Groovy 로직(`script { }` 블록, `def`, `if`, `for`, `try/catch`)을 쓰지 않는다. Scripted Pipeline(`node { }`)도 쓰지 않는다.
+  - `@Library`(Shared Library), `lock`, `milestone`, `build job:`, `input`, kubernetes agent 같은 복잡한 문법은 추가 요청에 있을 때만 쓴다.
+- stage 이름, 명령, 경로는 그럴듯한 가상 값으로 채운다.
+- 항목을 고르지 않았으면 checkout, 빌드, 테스트 stage만 있는 기본 파이프라인을 만든다.
+- 고르지 않은 항목의 문법은 넣지 않는다.
 - 중괄호 짝이 맞고 문법적으로 올바른 Groovy여야 한다.
 
 ## 지킬 것

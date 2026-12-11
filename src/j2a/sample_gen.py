@@ -35,77 +35,116 @@ class Feature:
 
 
 FEATURES: tuple[Feature, ...] = (
+    # 빌드 도구
     Feature(
-        "build_cache",
-        "Maven·Gradle·Node 빌드와 캐시",
-        "Maven, Gradle, Node(npm/yarn) 중 하나 이상으로 빌드하고, 의존성 캐시를 쓰는 단계",
-        (r"\bmvn\b", r"\bgradlew?\b", r"\bnpm\b", r"\byarn\b", r"\bpnpm\b"),
+        "maven",
+        "Java + Maven 빌드",
+        "Maven으로 Java 프로젝트 빌드와 테스트 (mvn)",
+        (r"\bmvn\b",),
     ),
     Feature(
-        "credentials",
-        "withCredentials와 secret",
-        "withCredentials 또는 environment의 credentials()로 자격 증명을 쓰는 단계",
-        (r"\bwithCredentials\b", r"\bcredentials\s*\("),
+        "gradle",
+        "Java + Gradle 빌드",
+        "Gradle로 Java 프로젝트 빌드와 테스트 (./gradlew)",
+        (r"\bgradlew?\b",),
+    ),
+    Feature("node", "Node.js 빌드", "npm으로 Node.js 빌드와 테스트", (r"\bnpm\b", r"\byarn\b")),
+    Feature(
+        "python",
+        "Python 빌드",
+        "pip로 의존성 설치 후 pytest로 테스트",
+        (r"\bpip3?\b", r"\bpytest\b", r"\bpython3?\b"),
     ),
     Feature(
-        "parallel_matrix",
-        "parallel·matrix",
-        "parallel stage 또는 matrix 블록",
-        (r"\bparallel\b", r"\bmatrix\s*\{"),
+        "jdk",
+        "JDK 버전 지정",
+        "tools 블록에서 JDK 버전 지정 (예: jdk 'jdk21')",
+        (r"\btools\s*\{",),
+    ),
+    # 실행 환경
+    Feature(
+        "windows",
+        "Windows 라벨",
+        "agent { label 'windows' }에서 bat 명령으로 빌드",
+        (r"label\s+['\"]windows", r"\bbat\b"),
+    ),
+    Feature(
+        "docker_agent",
+        "Docker agent",
+        "agent { docker { image '...' } }로 컨테이너 안에서 빌드",
+        (r"\bdocker\s*\{",),
+    ),
+    Feature(
+        "env",
+        "환경 변수",
+        "environment 블록으로 환경 변수 지정",
+        (r"\benvironment\s*\{",),
+    ),
+    # 트리거와 옵션
+    Feature("cron", "Cron 정기 실행", "triggers { cron('...') }로 정기 실행", (r"\bcron\s*\(",)),
+    Feature(
+        "parameters",
+        "빌드 파라미터",
+        "parameters 블록의 string 또는 choice 파라미터",
+        (r"\bparameters\s*\{",),
+    ),
+    Feature(
+        "timeout",
+        "실행 시간 제한",
+        "options { timeout(time: ..., unit: 'MINUTES') }",
+        (r"\btimeout\s*\(",),
+    ),
+    Feature(
+        "no_concurrent",
+        "동시 실행 금지",
+        "options { disableConcurrentBuilds() }",
+        (r"\bdisableConcurrentBuilds\b",),
     ),
     Feature(
         "when_branch",
-        "when·branch 조건",
-        "when 블록으로 branch·환경 변수 등 조건에 따라 실행하는 stage",
+        "브랜치 조건",
+        "when { branch 'main' }으로 특정 브랜치에서만 실행하는 stage",
         (r"\bwhen\s*\{",),
     ),
-    Feature(
-        "post",
-        "post(always·failure) 알림",
-        "post 블록(always, failure, success 등)에서 메일이나 메신저로 알림",
-        (r"\bpost\s*\{",),
-    ),
+    # 결과물과 테스트
+    Feature("junit", "JUnit 테스트 결과", "junit으로 테스트 결과 XML 게시", (r"\bjunit\b",)),
     Feature(
         "artifact",
-        "artifact 업로드",
-        "archiveArtifacts 등으로 빌드 결과물을 보관",
-        (r"\barchiveArtifacts\b", r"\bstash\b"),
+        "빌드 결과물 보관",
+        "archiveArtifacts로 빌드 결과물 보관",
+        (r"\barchiveArtifacts\b",),
     ),
     Feature(
-        "docker",
-        "Docker 빌드·push",
-        "Docker 이미지를 빌드하고 레지스트리에 push",
-        (r"\bdocker\b",),
+        "parallel",
+        "병렬 테스트",
+        "parallel 블록으로 테스트 stage 두 개를 동시에 실행",
+        (r"\bparallel\b",),
+    ),
+    # 배포와 자격 증명
+    Feature(
+        "docker_build",
+        "Docker 이미지 빌드",
+        "docker build와 docker push로 이미지를 만들어 레지스트리에 올림",
+        (r"\bdocker\s+(?:build|push)\b",),
     ),
     Feature(
-        "timeout_retry",
-        "timeout·retry",
-        "options 또는 step의 timeout과 retry",
-        (r"\btimeout\s*\(", r"\bretry\s*\("),
+        "ssh_deploy",
+        "SSH 배포",
+        "sshagent로 ssh·scp를 써서 서버에 배포",
+        (r"\bsshagent\b", r"\bscp\b", r"\bssh\b"),
     ),
     Feature(
-        "unmapped",
-        "가이드에 매핑이 없는 문법",
-        "GitHub Actions로 그대로 옮기기 어려운 Jenkins 문법 하나 이상"
-        "(예: lock, milestone, build job:, copyArtifacts, input 승인자, kubernetes agent, "
-        "emailext 템플릿, Scripted Groovy 로직)",
-        (
-            r"\block\s*\(",
-            r"\bmilestone\b",
-            r"\bbuild\s+job\s*:",
-            r"\bcopyArtifacts\b",
-            r"\binput\b",
-            r"\bkubernetes\s*\{",
-            r"\bemailext\b",
-            r"\bfor\s*\(",
-            r"\btry\s*\{",
-        ),
+        "credentials",
+        "자격 증명 사용",
+        "withCredentials로 사용자 이름·비밀번호나 토큰을 꺼내 쓰는 단계",
+        (r"\bwithCredentials\b", r"\bcredentials\s*\("),
     ),
+    # 알림
     Feature(
-        "shared_lib",
-        "Shared Library 호출",
-        "@Library로 Shared Library를 불러 vars/의 사용자 정의 step(예: deployApp())을 호출",
-        (r"@Library\b",),
+        "notify",
+        "실패 시 알림",
+        "post { failure { ... } }에서 mail이나 slackSend로 알림",
+        (r"\bpost\s*\{",),
     ),
 )
 FEATURES_BY_ID = {f.id: f for f in FEATURES}
@@ -188,7 +227,7 @@ def build_request(feature_ids: list[str], request: str) -> str:
         lines = [f"- {FEATURES_BY_ID[fid].prompt}" for fid in feature_ids]
         features = "\n".join(lines)
     else:
-        features = "- (고른 항목 없음) checkout, 빌드, 테스트 정도의 기본 파이프라인"
+        features = "- (고른 항목 없음) checkout, 빌드, 테스트만 있는 기본 파이프라인"
     extra = mask(request.strip()) or "(없음)"
     return (
         f"## 반드시 넣을 항목\n{features}\n\n"
