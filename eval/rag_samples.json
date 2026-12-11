@@ -27,6 +27,7 @@
     {"id": "rag-18", "question": "Maven 빌드하고 Nexus에 배포하는 파이프라인 전체 변환 예시 보여줘", "expected_sections": ["§14"]},
     {"id": "rag-19", "question": "기본 브랜치가 develop인데 트리거 기본값은 어떻게 돼?", "expected_sections": ["§15"]},
     {"id": "rag-20", "question": "Kubernetes pod agent 쓰는 Jenkinsfile도 변환돼?", "expected_sections": ["§16", "§10"]},
-    {"id": "rag-21", "question": "Jenkins에서 BUILD_NUMBER로 이미지 태그를 만들던 건 Actions에서 뭘로 바꿔?", "expected_sections": ["§17"]}
+    {"id": "rag-21", "question": "Jenkins에서 BUILD_NUMBER로 이미지 태그를 만들던 건 Actions에서 뭘로 바꿔?", "expected_sections": ["§17"]},
+    {"id": "rag-22", "question": "Jenkins cron 시각은 한국 시간인데 Actions schedule에는 몇 시로 적어야 해?", "expected_sections": ["§18", "§9"]}
   ]
 }

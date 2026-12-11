@@ -14,8 +14,17 @@
 - **매핑이 없는 항목**
   - 이 가이드에 매핑이 없는 Jenkins 문법, 플러그인, 도구는 추측해서 변환하지 않습니다.
   - 그 부분은 `# TODO(j2a): <원본 내용> - 가이드에 매핑 없음` 주석으로 남기고, 변환 보고서에 기록합니다.
+  - TODO로 남긴 부분에는 변환한 값을 함께 쓰지 않습니다. 예: TODO로 남긴 `when` 조건에 `if`를 붙이지 않습니다.
 - **기본값**
   - 사용할 수 있는 기본값은 이 문서에 "기본값"으로 적힌 것뿐입니다.
+- **값 계산**
+  - 단위나 시간대를 바꿔야 하는 값(`timeout`, `cron`)은 18절 표대로 계산합니다. 표에 없는 계산은 하지 않습니다.
+- **step 이름**
+  - step의 `name:`은 stage 이름을 그대로 씁니다.
+  - stage에서 나오지 않은 step(`post` 알림, 추가한 checkout 등)에는 `name:`을 붙이지 않습니다. 이름을 새로 짓지 않습니다.
+- **Shared Library**
+  - 호출한 함수의 소스(`vars/`, `src/`)가 있으면 소스가 하는 일을 이 가이드 규칙대로 step으로 펼칩니다.
+  - 소스가 없으면 동작을 추측하지 않고 TODO로 남깁니다(16절).
 - **runner**
   - GitHub 호스팅 runner(`ubuntu-latest`, `windows-latest` 등)는 사내 GHES에서 쓸 수 없습니다.
   - 반드시 2절의 사내 self-hosted runner 라벨을 씁니다.
@@ -152,7 +161,9 @@
 
 ## 9. Jenkins 문법 → Actions 매핑
 
-Declarative Pipeline 문법을 Actions로 바꾸는 규칙입니다.
+Declarative Pipeline 문법을 Actions로 바꾸는 규칙입니다. 표에 없는 문법은 16절대로 TODO로 남깁니다.
+
+### 실행 환경 (agent, tools)
 
 | Jenkins | Actions | 비고 |
 |---|---|---|
@@ -161,6 +172,15 @@ Declarative Pipeline 문법을 Actions로 바꾸는 규칙입니다.
 | `agent { label 'x' }` | 10절 라벨 매핑 표의 `runs-on` | |
 | `agent { docker { image 'img' } }` | job에 `runs-on: [self-hosted, linux, x64, docker]` + `container: img` | |
 | `agent none` + stage별 agent | stage마다 job을 하나씩 만들고, 각 job에 `runs-on`을 둡니다. | |
+| `tools { jdk 'jdk17' }` | 생략. 기본 JDK가 17입니다. | 3절 |
+| `tools { jdk 'jdk21' }` 등 17이 아닌 버전 | checkout 다음 step에 `- run: echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"` | 3절 표에 있는 버전만 씁니다. 표에 없는 버전은 TODO로 남깁니다. |
+| `tools { maven 'maven3' }` | 생략 (runner에 Maven 3.9.9가 설치되어 있음) | |
+| `tools { nodejs 'node20' }` | `- uses: actions/setup-node@v4` + `with: { node-version: 20 }` | |
+
+### stage와 명령
+
+| Jenkins | Actions | 비고 |
+|---|---|---|
 | `stages { stage('A') { } }` | 같은 agent를 쓰는 stage들은 job 1개의 step 묶음으로, agent가 다르면 job을 나눕니다. | step `name:`에 stage 이름을 적습니다. |
 | `steps { sh 'cmd' }` | `- run: cmd` | Linux와 macOS의 기본 셸은 bash입니다. |
 | `bat 'cmd'` | `- run: cmd` + `shell: cmd` | |
@@ -168,34 +188,61 @@ Declarative Pipeline 문법을 Actions로 바꾸는 규칙입니다.
 | `checkout scm` | `- uses: actions/checkout@v4` | 모든 job의 첫 step입니다. |
 | `dir('sub') { sh 'cmd' }` | `- run: cmd` + `working-directory: sub` | |
 | `environment { K = 'v' }` | `env: { K: v }` (workflow, job, step 수준 중 원래 위치에 맞게) | 자격 증명이면 11절을 따릅니다. |
-| `tools { jdk 'jdk17' }` | 생략. 기본 JDK가 17입니다. | 3절 |
-| `tools { jdk 'jdk21' }` 등 17이 아닌 버전 | checkout 다음 step에 `- run: echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"` | 3절 표에 있는 버전만 씁니다. 표에 없는 버전은 TODO로 남깁니다. |
-| `tools { maven 'maven3' }` | 생략 (runner에 Maven 3.9.9가 설치되어 있음) | |
-| `tools { nodejs 'node20' }` | `- uses: actions/setup-node@v4` + `with: { node-version: 20 }` | |
+| `parallel { stage('A') {} stage('B') {} }` | job A와 job B를 따로 만듭니다(`needs` 없음). | 같은 명령을 축만 바꿔 돌린다면 `strategy.matrix`를 씁니다. |
+
+### 파라미터와 트리거
+
+| Jenkins | Actions | 비고 |
+|---|---|---|
 | `parameters { string(name: 'X', defaultValue: 'd') }` | `on.workflow_dispatch.inputs.X` (`type: string`, `default: d`) | 참조는 `${{ inputs.X }}`로 합니다. |
 | `parameters { booleanParam(...) }` | `workflow_dispatch.inputs` (`type: boolean`) | |
 | `parameters { choice(...) }` | `workflow_dispatch.inputs` (`type: choice`, `options`) | |
-| `triggers { cron('H 2 * * *') }` | `on.schedule: - cron: '0 2 * * *'` | `H`는 0으로 바꿉니다. 시간대는 UTC입니다(KST −9시간). |
+| `triggers { cron('H 2 * * *') }` | `on.schedule: - cron: '0 17 * * *'` | `H`를 0으로 바꾸고 KST 시각을 UTC로 바꿉니다. 계산법은 18절에 있습니다. |
 | `triggers { pollSCM(...) }` | `on.push` (대상 브랜치 지정) | |
 | `triggers { upstream(...) }` | `on.workflow_run` | 상위 워크플로 이름을 사용자에게 확인합니다. TODO로 남깁니다. |
-| `options { timeout(time: 30, unit: 'MINUTES') }` | job에 `timeout-minutes: 30` | 단위가 `HOURS`면 분으로 바꿔 적습니다(1시간 = 60). stage 안의 `timeout(...) { }`은 그 step에 `timeout-minutes`를 붙입니다. |
+| `triggers`가 없음 | 15절 트리거 기본값 | |
+
+### options
+
+| Jenkins | Actions | 비고 |
+|---|---|---|
+| `options { timeout(time: 30, unit: 'MINUTES') }` | job에 `timeout-minutes: 30` | 단위가 `MINUTES`가 아니면 18절대로 분으로 바꿉니다. stage 안의 `timeout(...) { }`은 그 step에 `timeout-minutes`를 붙입니다. |
 | `options { timestamps() }`, `ansiColor` | 삭제 | Actions가 기본으로 제공합니다. |
 | `options { buildDiscarder(...) }` | 삭제 | 보관 기간은 저장소 설정으로 관리합니다. |
 | `options { retry(n) }` | TODO | Actions에는 job 재시도 문법이 없습니다. |
 | `options { disableConcurrentBuilds() }` | `concurrency: { group: ${{ github.workflow }}-${{ github.ref }}, cancel-in-progress: false }` | |
+
+### 조건 (when)
+
+| Jenkins | Actions | 비고 |
+|---|---|---|
 | `when { branch '<브랜치>' }` | `if: github.ref == 'refs/heads/<브랜치>'` | `<브랜치>`에는 원본의 브랜치 이름을 그대로 넣습니다. |
 | `when { anyOf { branch 'a'; branch 'b' } }`, `when { allOf { ... } }` | 조건마다 위 규칙대로 바꿔 `anyOf`는 `\|\|`, `allOf`는 `&&`로 잇습니다. | 조건마다 그 원본 줄을 인용합니다. 바꿀 수 없는 조건이 하나라도 있으면 `if` 전체를 TODO로 남깁니다. |
 | `when { environment name: '<이름>', value: '<값>' }` | step에 `if: env.<이름> == '<값>'` | job 수준 `if`에서는 `env`를 쓸 수 없으므로 step마다 붙입니다. |
 | `when { expression { ... } }` | `if:` 식으로 바꿉니다. Groovy 식을 그대로 옮길 수 없으면 TODO로 남깁니다. | |
-| `parallel { stage('A') {} stage('B') {} }` | job A와 job B를 따로 만듭니다(`needs` 없음). | 같은 명령을 축만 바꿔 돌린다면 `strategy.matrix`를 씁니다. |
-| `stash` / `unstash` | `actions/upload-artifact@v3` / `actions/download-artifact@v3` + `needs` | |
+
+### 산출물과 테스트 결과
+
+| Jenkins | Actions | 비고 |
+|---|---|---|
+| `stash` / `unstash` | `actions/upload-artifact@v3` / `actions/download-artifact@v3` + `needs` | 이름은 17절을 따릅니다. |
 | `archiveArtifacts 'x'` | `actions/upload-artifact@v3` + `with: { path: x }` | Nexus에 올려야 하면 `inner-actions/nexus-upload@v1`을 씁니다. |
 | `junit 'reports/*.xml'` | `inner-actions/junit-report@v1` + `with: { report-paths: reports/*.xml }` + `if: always()` | |
-| `input message: '...'` | job에 `environment: production` (환경의 required reviewers로 승인) | 환경 이름과 승인자는 TODO로 남깁니다. |
+
+### 빌드 후 처리 (post)
+
+| Jenkins | Actions | 비고 |
+|---|---|---|
 | `post { always { } }` | 마지막 step들에 `if: always()` | |
 | `post { success { } }` | `if: success()` | |
 | `post { failure { } }` | `if: failure()` | |
 | `post { cleanup { } }` | 삭제 | self-hosted runner는 job이 끝나면 작업 공간을 정리합니다. |
+
+### 승인과 다른 job 연동
+
+| Jenkins | Actions | 비고 |
+|---|---|---|
+| `input message: '...'` | job에 `environment: production` (환경의 required reviewers로 승인) | 환경 이름과 승인자는 TODO로 남깁니다. |
 | `build job: 'other'` | TODO | 다른 워크플로를 실행하려면 대상 저장소와 권한을 확인해야 합니다. |
 | `copyArtifacts` | TODO | |
 | `lock(...)`, `milestone` | TODO | 비슷한 효과가 필요하면 `concurrency`를 검토합니다. |
@@ -457,3 +504,37 @@ Jenkinsfile에서 쓰는 Jenkins 내장 변수와 `env.X` 설정을 Actions로 �
 - `script` 안에 `if`, `for`, `def` 같은 Groovy 로직이 섞여 있으면 변환하지 않고 TODO로 남깁니다(16절).
 - `stash name: '<이름>'`과 `unstash '<이름>'`은 `actions/upload-artifact@v3`와 `actions/download-artifact@v3`의 `with: { name: <이름> }`으로 바꿉니다.
 - **기본값**: `archiveArtifacts`처럼 원본에 이름이 없는 산출물을 올릴 때 `actions/upload-artifact@v3`의 `name`은 `artifact`입니다.
+
+## 18. 값 변환 규칙 (단위, 시간대)
+
+Jenkins 값을 Actions로 옮길 때 단위나 시간대를 계산해서 바꿔야 하는 경우입니다. 변환 검사기도 이 표를 읽어, 바꾼 값이 원본 값을 표대로 계산한 것인지 확인합니다. 표에 없는 계산은 하지 않습니다.
+
+| Jenkins 원본 | Actions 필드 | 계산 | 예 |
+|---|---|---|---|
+| `timeout(time: <값>, unit: 'MINUTES')` | `timeout-minutes` | 그대로 | `timeout(time: 30, unit: 'MINUTES')` → `timeout-minutes: 30` |
+| `timeout(time: <값>, unit: 'HOURS')` | `timeout-minutes` | × 60 | `timeout(time: 2, unit: 'HOURS')` → `timeout-minutes: 120` |
+| `timeout(time: <값>, unit: 'SECONDS')` | `timeout-minutes` | ÷ 60 올림 | `timeout(time: 90, unit: 'SECONDS')` → `timeout-minutes: 2` |
+| `cron('<값>')` | `cron` | KST → UTC | `cron('H 5 * * 2-6')` → `cron: '0 20 * * 1-5'` |
+
+- 값은 원본 줄과 이 표의 줄을 함께 인용합니다.
+
+### cron을 UTC로 바꾸는 법
+
+Jenkins 서버는 한국 시간(KST, UTC+9)으로 cron을 실행하고, Actions `schedule`은 UTC로 실행합니다. 같은 시각에 돌게 하려면 다음 순서로 바꿉니다. cron의 다섯 칸은 차례로 분, 시, 일, 월, 요일입니다.
+
+1. `H`를 0으로 바꿉니다. `H/15`처럼 간격이 붙은 `H`는 `*/15`로 씁니다.
+2. 시(두 번째 칸)에서 9를 뺍니다.
+3. 결과가 0보다 작으면 24를 더하고, 요일(다섯 번째 칸)을 하루 앞으로 당깁니다. 월요일(1)은 일요일(0)이, 일요일(0)은 토요일(6)이 됩니다.
+
+| Jenkins (KST) | Actions (UTC) | 설명 |
+|---|---|---|
+| `cron('H 12 * * 1-5')` | `cron: '0 3 * * 1-5'` | 평일 12시. 날짜가 바뀌지 않습니다. |
+| `cron('H 2 * * *')` | `cron: '0 17 * * *'` | 매일 2시. 전날 17시가 되지만 요일이 `*`라 그대로입니다. |
+| `cron('H 5 * * 2-6')` | `cron: '0 20 * * 1-5'` | 화~토 5시. 전날 20시가 되어 요일도 월~금으로 당깁니다. |
+| `cron('H/15 * * * *')` | `cron: '*/15 * * * *'` | 15분마다. 시각이 정해져 있지 않아 그대로입니다. |
+
+다음 경우는 한 줄로 바꿀 수 없으므로 TODO로 남깁니다.
+
+- 날짜가 바뀌는데 일(세 번째 칸)이나 월(네 번째 칸)이 지정된 경우. 예: `cron('H 3 1 * *')`(매월 1일 3시는 UTC로 전달 말일)
+- 날짜가 바뀌는 시각과 안 바뀌는 시각이 섞였는데 요일이 지정된 경우. 예: `cron('H 3,12 * * 1')`
+- 범위를 준 `H`. 예: `cron('H(0-29) 3 * * *')`

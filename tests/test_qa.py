@@ -1,6 +1,7 @@
 """QA 에이전트 테스트 (T26). 가짜 모델과 가짜 tool을 쓴다(네트워크 없음)."""
 
 import json
+from pathlib import Path
 
 import pytest
 from fakes import FakeGuardModel, fake_agent_model
@@ -26,6 +27,10 @@ from j2a.graph.state import CheckedSource, GuardDecision, QAOutput, QAResult, QA
 
 GUIDE = "data/guide/jenkins-to-actions.md"
 SECTION = "11. 자격 증명 (withCredentials → secrets)"
+_GUIDE_LINES = (Path(__file__).parent.parent / GUIDE).read_text(encoding="utf-8").splitlines()
+_S11 = next(n for n, line in enumerate(_GUIDE_LINES, 1) if line.startswith("## 11."))
+_S12 = next(n for n, line in enumerate(_GUIDE_LINES, 1) if line.startswith("## 12."))
+LINE = _S11 + 17  # 11절 안의 한 줄
 DOC_URL = "https://docs.github.com/en/actions/how-tos/use-secrets"
 FAKE_TOKEN = "ghp_" + "a1B2c3D4" * 5
 
@@ -37,7 +42,7 @@ def make_tools():
     def search_internal_guide(query: str) -> str:
         """가짜 가이드 검색."""
         calls[GUIDE_TOOL].append(query)
-        return f"[1] {GUIDE}:220-261 | {SECTION}\n경로: 가이드 > {SECTION}\n239: 본문"
+        return f"[1] {GUIDE}:{_S11}-{_S12 - 1} | {SECTION}\n경로: 가이드 > {SECTION}\n{LINE}: 본문"
 
     @tool
     def search_github_docs(query: str) -> str:
@@ -53,7 +58,7 @@ def call(name: str, query: str, id_: str) -> AIMessage:
 
 
 def final(answer: str = "secrets.NEXUS_USERNAME을 씁니다.", sources=None) -> AIMessage:
-    sources = sources if sources is not None else [{"kind": "guide", "ref": f"{GUIDE}:239"}]
+    sources = sources if sources is not None else [{"kind": "guide", "ref": f"{GUIDE}:{LINE}"}]
     return AIMessage(content=json.dumps({"answer": answer, "sources": sources}, ensure_ascii=False))
 
 
@@ -70,8 +75,8 @@ def test_guide_answer_does_not_call_docs():
     assert calls[GUIDE_TOOL] == ["withCredentials"]
     assert calls[DOCS_TOOL] == []
     result = update["qa_result"]
-    assert result.sources == [CheckedSource(kind="guide", ref=f"{GUIDE}:239", title=SECTION)]
-    assert update["answer"].endswith(f"출처:\n- {GUIDE}:239 ({SECTION})")
+    assert result.sources == [CheckedSource(kind="guide", ref=f"{GUIDE}:{LINE}", title=SECTION)]
+    assert update["answer"].endswith(f"출처:\n- {GUIDE}:{LINE} ({SECTION})")
 
 
 def test_docs_before_guide_is_rejected():
@@ -88,7 +93,7 @@ def test_docs_before_guide_is_rejected():
 
 
 def test_docs_after_guide_is_allowed():
-    sources = [{"kind": "guide", "ref": f"{GUIDE}:239"}, {"kind": "docs", "ref": DOC_URL}]
+    sources = [{"kind": "guide", "ref": f"{GUIDE}:{LINE}"}, {"kind": "docs", "ref": DOC_URL}]
     update, _, calls = run_qa(
         [
             call(GUIDE_TOOL, "secret", "g1"),
@@ -98,7 +103,7 @@ def test_docs_after_guide_is_allowed():
     )
 
     assert calls[DOCS_TOOL] == ["encrypted secrets"]
-    assert [s.ref for s in update["qa_result"].sources] == [f"{GUIDE}:239", DOC_URL]
+    assert [s.ref for s in update["qa_result"].sources] == [f"{GUIDE}:{LINE}", DOC_URL]
     assert f"- {DOC_URL}" in update["answer"]
 
 
@@ -123,7 +128,7 @@ def test_missing_structured_output():
     assert update == {"qa_result": None, "answer": NO_ANSWER}
 
 
-def guide_msg(start=220, end=261) -> ToolMessage:
+def guide_msg(start=_S11, end=_S12 - 1) -> ToolMessage:
     return ToolMessage(
         content=f"[1] {GUIDE}:{start}-{end} | {SECTION}\n본문",
         tool_call_id="g1",
@@ -142,7 +147,7 @@ def output(*sources: tuple[str, str]) -> QAOutput:
 @pytest.mark.parametrize(
     ("ref", "reason"),
     [
-        (f"{GUIDE}:300", "범위 밖"),  # 검색 결과(220-261) 밖
+        (f"{GUIDE}:{_S12 + 30}", "범위 밖"),  # 검색 결과(11절) 밖
         (f"{GUIDE}:99999", "가이드에 없는 줄"),
         ("data/guide/없는파일.md:1", "가이드에 없는 줄"),
         ("Jenkinsfile:3", "가이드에 없는 줄"),
@@ -158,7 +163,7 @@ def test_bad_guide_source_is_dropped(ref, reason):
 
 
 def test_guide_source_without_search_is_dropped():
-    result = check_sources(output(("guide", f"{GUIDE}:239")), [])
+    result = check_sources(output(("guide", f"{GUIDE}:{LINE}")), [])
 
     assert result.sources == []
 
@@ -200,7 +205,7 @@ def test_format_answer_masks_and_lists_sources():
     result = QAResult(
         answer=f"값은 {FAKE_TOKEN}",
         sources=[
-            CheckedSource(kind="guide", ref=f"{GUIDE}:239", title=SECTION),
+            CheckedSource(kind="guide", ref=f"{GUIDE}:{LINE}", title=SECTION),
             CheckedSource(kind="docs", ref=DOC_URL),
         ],
         dropped=[],
@@ -209,7 +214,7 @@ def test_format_answer_masks_and_lists_sources():
     text = format_answer(result)
 
     assert FAKE_TOKEN not in text
-    assert text.endswith(f"출처:\n- {GUIDE}:239 ({SECTION})\n- {DOC_URL}")
+    assert text.endswith(f"출처:\n- {GUIDE}:{LINE} ({SECTION})\n- {DOC_URL}")
 
 
 def test_default_tools_have_no_github_mcp():
@@ -230,19 +235,19 @@ def test_qa_route_in_graph(monkeypatch):
 
     assert final_state["intent"] == "qa"
     assert final_state["qa_result"].sources[0].title == SECTION
-    assert f"{GUIDE}:239" in final_state["answer"]
+    assert f"{GUIDE}:{LINE}" in final_state["answer"]
 
 
 def test_group_sources_merges_lines_of_same_section():
     sources = [
         CheckedSource(kind="guide", ref=f"{GUIDE}:226", title=SECTION),
         CheckedSource(kind="docs", ref=DOC_URL),
-        CheckedSource(kind="guide", ref=f"{GUIDE}:239", title=SECTION),
+        CheckedSource(kind="guide", ref=f"{GUIDE}:{LINE}", title=SECTION),
         CheckedSource(kind="guide", ref=f"{GUIDE}:10", title="다른 절"),
     ]
 
     assert group_sources(sources) == [
-        f"{GUIDE}:226, 239 ({SECTION})",
+        f"{GUIDE}:226, {LINE} ({SECTION})",
         DOC_URL,
         f"{GUIDE}:10 (다른 절)",
     ]

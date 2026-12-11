@@ -16,8 +16,8 @@ def _guide_lines() -> list[str]:
 # --- 실제 가이드 ---
 
 
-def test_guide_has_16_chunks():
-    assert len(chunk_file(GUIDE, ROOT)) == 17
+def test_guide_has_18_chunks():
+    assert len(chunk_file(GUIDE, ROOT)) == 18
 
 
 def test_start_lines_match_grep():

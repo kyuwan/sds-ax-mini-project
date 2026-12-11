@@ -18,6 +18,7 @@ from j2a.tools.guide_search import (
 
 ROOT = Path(__file__).parent.parent
 GUIDE_LINES = (ROOT / "data" / "guide" / "jenkins-to-actions.md").read_text("utf-8").splitlines()
+SECTION_11 = next(n for n, line in enumerate(GUIDE_LINES, 1) if line.startswith("## 11."))
 FAKE_TOKEN = "ghp_" + "a1B2c3D4" * 5
 
 VOCAB = ["withcredentials", "runner", "black duck", "트리거", "미러", "알림", "action"]
@@ -57,7 +58,7 @@ def store(emb, tmp_path):
 
 def test_withcredentials_top_hit_is_section_11(store):
     hits = search_guide("withCredentials", store)
-    assert hits[0].start_line == 222
+    assert hits[0].start_line == SECTION_11
     assert hits[0].title.startswith("11.")
 
 
@@ -69,10 +70,11 @@ def test_tool_name_and_args(store):
 
 def test_tool_output_has_location_title_and_line_numbers(store):
     out = make_guide_search_tool(store).invoke({"query": "withCredentials"})
-    assert "data/guide/jenkins-to-actions.md:222-" in out
+    assert f"data/guide/jenkins-to-actions.md:{SECTION_11}-" in out
     assert "11. 자격 증명" in out
-    line_239 = next(line for line in out.splitlines() if line.startswith("239: "))
-    assert line_239 == f"239: {GUIDE_LINES[238]}"
+    n = SECTION_11 + 17
+    line = next(line for line in out.splitlines() if line.startswith(f"{n}: "))
+    assert line == f"{n}: {GUIDE_LINES[n - 1]}"
 
 
 def test_query_is_masked_before_embedding(store, emb):

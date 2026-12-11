@@ -173,7 +173,7 @@ def test_top_level_name_is_not_evidence_checked():
     assert _check(("name", "anything", "Jenkinsfile:1"), yml=yml) == []
 
 
-# --- cron H → 0 ---
+# --- cron KST → UTC (가이드 18절) ---
 
 CRON_JENKINSFILE_LINE = "  triggers { cron('H 3 * * 1-5') }"
 
@@ -195,14 +195,16 @@ def _cron_check(value: str, *sources: str):
     ]
 
 
-def test_cron_h_replaced_with_zero_passes():
-    guide = f"{GUIDE}:{_line_of('triggers { cron(')}"
-    assert _cron_check("0 3 * * 1-5", "Jenkinsfile:4", guide) == []
+def test_cron_converted_to_utc_passes():
+    # KST 평일 3시 = UTC 전날 18시, 요일 일~목
+    guide = f"{GUIDE}:{_line_of("| `cron('<값>')`")}"
+    assert _cron_check("0 18 * * 0-4", "Jenkinsfile:4", guide) == []
+    assert _cron_check("0 18 * * 0,1,2,3,4", "Jenkinsfile:4", guide) == []
 
 
-def test_cron_other_value_fails():
+def test_cron_without_timezone_change_fails():
     guide = f"{GUIDE}:{_line_of('triggers { cron(')}"
-    assert _cron_check("0 18 * * 0-4", "Jenkinsfile:4", guide)
+    assert _cron_check("0 3 * * 1-5", "Jenkinsfile:4", guide)
 
 
 def test_cron_guide_line_alone_fails():

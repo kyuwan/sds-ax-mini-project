@@ -18,6 +18,8 @@ Converter가 낸 `citations`를 코드로 검사한다. Chroma를 거치지 않�
      있으면 통과. 지우기·순서 바꾸기·가이드 규칙으로 바꾸기는 되고, 새 단어를 넣으면 안 된다.
      그 밖의 경로는 자리표시자 치환도 허용한다: 인용한 가이드 줄의 `<자리표시자>`가 든 틀에
      인용한 원본 줄의 값을 넣으면 yml 값이 되는 경우. `&&`·`||` 조건은 부분마다 본다.
+     계산한 값도 허용한다: 가이드 17절 표대로 Jenkins 내장 변수를 바꾼 값, 가이드 18절
+     "값 변환 규칙" 표의 계산(단위, 시간대)대로 원본 값을 바꾼 값 (`value_rules.py`).
 
 (2) 필드별 규칙 (`check_field_rules`, SERVICE.md 6.1절)
   - 예외: `${{ github.* }}`, `${{ secrets.GITHUB_TOKEN }}` 식으로만 된 값, 최상위 `name`,
@@ -43,6 +45,7 @@ import yaml
 
 from j2a.graph.state import Citation, ConvertResult
 from j2a.rag.allowlist import ALLOWLIST_PATH, load_allowlist
+from j2a.value_rules import converted_supported, value_rules
 
 JENKINSFILE_SOURCE = "Jenkinsfile"  # Jenkinsfile 인용에 쓰는 파일 이름 (`Jenkinsfile:줄`)
 GUIDE_DIR = Path("data/guide")
@@ -66,8 +69,6 @@ _YAML_KEY = re.compile(r"^[\w-]+:\s+")
 _CONDITION_SPLIT = re.compile(r"&&|\|\|")
 _BLOCK_INDICATOR = re.compile(r"^[|>][-+]?[ \t]*\r?\n")
 _INDEX = re.compile(r"\[(\d+)\]")
-_TIMEOUT = re.compile(r"timeout\(\s*time:\s*(\d+)\s*,\s*unit:\s*['\"](HOURS|MINUTES|SECONDS)['\"]")
-_CRON = re.compile(r"cron\(\s*['\"]([^'\"]+)['\"]")
 _IDENT = re.compile(r"^[A-Za-z_][\w.]*$")
 _QUOTES = str.maketrans("", "", "'\"`")
 _BOOL_TAG = "tag:yaml.org,2002:bool"
@@ -419,38 +420,6 @@ def _shell_words_for(
     return words
 
 
-def _timeout_supported(path: str, value: Any, origin_lines: list[str]) -> bool:
-    """`timeout(time: N, unit: 'HOURS'|'MINUTES'|'SECONDS')`을 분으로 바꾼 값인지 (가이드 9절)."""
-    if not path.endswith("timeout-minutes") or isinstance(value, bool):
-        return False
-    try:
-        minutes = int(_text(value))
-    except ValueError:
-        return False
-    for line in origin_lines:
-        for n, unit in _TIMEOUT.findall(line):
-            n = int(n)
-            converted = {"HOURS": n * 60, "MINUTES": n, "SECONDS": -(-n // 60)}[unit]
-            if converted == minutes:
-                return True
-    return False
-
-
-def _cron_supported(path: str, value: Any, origin_lines: list[str]) -> bool:
-    """`cron('H 3 * * 1-5')`의 `H`를 0으로 바꾼 `schedule` 값인지 (가이드 9절).
-
-    필드 사이 공백 수는 따지지 않는다. 시간대를 바꾼 값은 인정하지 않는다.
-    """
-    if not path.endswith(".cron") or not isinstance(value, str):
-        return False
-    target = value.split()
-    for line in origin_lines:
-        for expr in _CRON.findall(line):
-            if expr.replace("H", "0").split() == target:
-                return True
-    return False
-
-
 def _runs_on_errors(doc: Mapping, labels: set[tuple[str, ...]]) -> list[str]:
     """job마다 `runs-on`이 가이드 Runner 목록의 라벨 배열과 같은지 본다.
 
@@ -603,6 +572,7 @@ def _collect(
     cited: list[_Cited] = []
     guide_lines = [line for f, ls in sources.items() if f not in origin_files for line in ls]
     var_rows = builtin_vars(guide_lines)
+    rules = value_rules(guide_lines)
     for c in reanchor_citations(result.citations, doc):
         error, ok = _check_one(c.yaml_path, c.value, c.source, doc, sources)
         if error:
@@ -638,10 +608,8 @@ def _collect(
             continue
         if _template_supported(value, group, sources, origin_files):
             continue
-        if (
-            _timeout_supported(path, value, origin_lines)
-            or _cron_supported(path, value, origin_lines)
-            or _substituted_supported(value, origin_lines, var_rows)
+        if converted_supported(path, value, origin_lines, rules) or _substituted_supported(
+            value, origin_lines, var_rows
         ):
             continue
         errors.append(
