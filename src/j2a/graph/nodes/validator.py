@@ -9,7 +9,9 @@
 - 인용 검사에는 상태의 마스킹된 Jenkinsfile을 쓴다. Converter가 본 텍스트와 같아야 줄 번호가 맞는다.
 """
 
-from j2a.citation import check_citations, check_edited_workflow
+import yaml
+
+from j2a.citation import check_citations, check_edited_workflow, load_workflow, reanchor_citations
 from j2a.graph.state import J2AState
 from j2a.logging_setup import log_event
 from j2a.tools.actionlint import validate_workflow
@@ -32,15 +34,31 @@ def validate_result(state: J2AState) -> list[str]:
     return [f"{ACTIONLINT_TAG} {e}" for e in lint] + [f"{CITATION_TAG} {e}" for e in cites]
 
 
+def _reanchored(state: J2AState) -> dict:
+    """배열 번호가 밀린 인용을 바로잡은 결과 (UI 줄별 출처가 맞는 step을 가리키도록)."""
+    result = state.get("result")
+    if result is None:
+        return {}
+    try:
+        doc = load_workflow(result.workflow_yaml)
+    except yaml.YAMLError:
+        return {}
+    fixed = reanchor_citations(result.citations, doc)
+    if fixed == result.citations:
+        return {}
+    return {"result": result.model_copy(update={"citations": fixed})}
+
+
 def validator_node(state: J2AState) -> dict:
     """yml을 검증해 상태 변경분을 돌려준다."""
-    errors = validate_result(state)
+    update = _reanchored(state)
+    errors = validate_result({**state, **update})
     if not errors:
         log_event("validation.result", passed=True, attempts=state.get("attempts", 0))
-        return {"validation_errors": []}
+        return {**update, "validation_errors": []}
     attempts = state.get("attempts", 0) + 1
     log_event("validation.result", passed=False, errors=errors, attempts=attempts)
-    return {"validation_errors": errors, "attempts": attempts}
+    return {**update, "validation_errors": errors, "attempts": attempts}
 
 
 def build_feedback_message(errors: list[str]) -> str:
@@ -61,7 +79,8 @@ EDIT_TAG = "[수정 검증]"
 def review_validator_node(state: J2AState) -> dict:
     """사람이 승인 화면에서 고친 yml을 검증한다 (SERVICE.md 3.2절 수정).
 
-    actionlint, `uses` allowlist, `secrets.*` 이름 규칙만 본다. 사람이 바꾼 값은 출처 근거
+    actionlint, `uses` allowlist, `secrets.*` 이름 규칙, `runs-on` 라벨만 본다.
+    사람이 바꾼 값은 출처 근거
     검사에서 빼고 `edited_paths`로 남긴다. 결과와 관계없이 Human Review로 돌아가고
     `attempts`는 늘리지 않는다.
     """

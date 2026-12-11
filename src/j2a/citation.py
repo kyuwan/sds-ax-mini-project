@@ -57,18 +57,25 @@ _EXEMPT_EXPR = re.compile(r"\$\{\{\s*(?:github\.[^}]*?|secrets\.GITHUB_TOKEN)\s*
 _CREDENTIAL_ID = re.compile(r"""(?:credentialsId\s*:\s*|credentials\(\s*)['"]([^'"]+)['"]""")
 _DEFAULT_BULLET = re.compile(r"^(\s*)[-*]\s+\*\*기본값\*\*")
 _TABLE_SECRET = re.compile(r"`([A-Z0-9_]+)`")
+_RUNNER_LABELS = re.compile(r"`\[(self-hosted(?:,\s*[\w.-]+)+)\]`")
 _WORD = re.compile(r"\w+")
 _PLACEHOLDER = re.compile(r"<[^<>\s]+>")
 _CODE_SPAN = re.compile(r"`([^`]+)`")
 _TABLE_CELL = re.compile(r"(?<!\\)\|")
 _YAML_KEY = re.compile(r"^[\w-]+:\s+")
 _CONDITION_SPLIT = re.compile(r"&&|\|\|")
+_BLOCK_INDICATOR = re.compile(r"^[|>][-+]?[ \t]*\r?\n")
+_INDEX = re.compile(r"\[(\d+)\]")
+_TIMEOUT = re.compile(r"timeout\(\s*time:\s*(\d+)\s*,\s*unit:\s*['\"](HOURS|MINUTES|SECONDS)['\"]")
+_IDENT = re.compile(r"^[A-Za-z_][\w.]*$")
 _QUOTES = str.maketrans("", "", "'\"`")
 _BOOL_TAG = "tag:yaml.org,2002:bool"
 _NULL_TEXTS = {"", "null", "~"}
 
 GITHUB_TOKEN = "GITHUB_TOKEN"
 COMMON_SECRET_HEADING = "공용 secret"
+RUNNER_HEADING = "Runner 목록"
+BUILTIN_VAR_HEADING = "Jenkins 내장 변수"
 DEFAULT_KEYWORD = "기본값"
 SECRET_SUFFIXES = ("", "_USERNAME", "_PASSWORD", "_B64", "_USR", "_PSW")
 
@@ -180,10 +187,49 @@ def _unescaped(value: str) -> str | None:
 
 
 def _same_value(node: Any, value: str) -> bool:
-    if _same_value_once(node, value):
-        return True
-    decoded = _unescaped(value)
-    return decoded is not None and _same_value_once(node, decoded)
+    """인용의 `value`와 yml 값이 같은지 본다 (SERVICE.md 6.2절).
+
+    그대로 비교하고, 안 맞으면 JSON 이스케이프를 한 번 푼 값과, 앞에 붙은 블록 표기
+    (`|`, `>-` 등 첫 줄)를 뗀 값으로 다시 비교한다.
+    """
+    candidates = [value]
+    if (decoded := _unescaped(value)) is not None:
+        candidates.append(decoded)
+    candidates += [_BLOCK_INDICATOR.sub("", v, count=1) for v in list(candidates)]
+    return any(_same_value_once(node, v) for v in dict.fromkeys(candidates))
+
+
+def reanchor_citations(citations: list[Citation], doc: Any) -> list[Citation]:
+    """배열 번호가 밀린 인용을 같은 값이 있는 가장 가까운 번호로 옮긴다 (SERVICE.md 6.2절).
+
+    인용의 경로에 값이 없거나 값이 다르면, 경로의 배열 번호(뒤에서부터 하나씩)를 바꿔 가며
+    같은 값이 있는 가장 가까운 번호를 찾는다. 못 찾으면 그대로 둔다. 근거 줄 검사는
+    옮긴 경로에서 그대로 한다.
+    """
+    fixed = []
+    for c in citations:
+        path = _reanchored_path(c.yaml_path, c.value, doc)
+        fixed.append(c if path is None else c.model_copy(update={"yaml_path": path}))
+    return fixed
+
+
+def _reanchored_path(path: str, value: str, doc: Any) -> str | None:
+    found, node = resolve_path(doc, path)
+    if found and _same_value(node, value):
+        return None
+    for m in reversed(list(_INDEX.finditer(path))):
+        found, owner = resolve_path(doc, path[: m.start()])
+        if not found or not isinstance(owner, list):
+            continue
+        i = int(m.group(1))
+        for j in sorted(range(len(owner)), key=lambda j: (abs(j - i), j)):
+            if j == i:
+                continue
+            candidate = f"{path[: m.start()]}[{j}]{path[m.end() :]}"
+            ok, node = resolve_path(doc, candidate)
+            if ok and _same_value(node, value):
+                return candidate
+    return None
 
 
 def _same_value_once(node: Any, value: str) -> bool:
@@ -291,6 +337,127 @@ def common_secrets(guide_lines: list[str]) -> set[str]:
             first_cell = line.strip().strip("|").split("|")[0]
             names.update(_TABLE_SECRET.findall(first_cell))
     return names
+
+
+def runner_labels(guide_lines: list[str]) -> set[tuple[str, ...]]:
+    """가이드 "Runner 목록" 절 표에 있는 `runs-on` 라벨 배열."""
+    labels: set[tuple[str, ...]] = set()
+    inside = False
+    for line in guide_lines:
+        if line.startswith("#"):
+            inside = RUNNER_HEADING in line
+            continue
+        if inside and line.strip().startswith("|"):
+            for m in _RUNNER_LABELS.finditer(line):
+                labels.add(tuple(part.strip() for part in m.group(1).split(",")))
+    return labels
+
+
+def builtin_vars(guide_lines: list[str]) -> list[tuple[str, list[str], str]]:
+    """가이드 "Jenkins 내장 변수" 절 표: (Actions 식, Jenkins 변수 이름들, `run` 셸 변수 칸)."""
+    rows = []
+    inside = False
+    for line in guide_lines:
+        if line.startswith("#"):
+            inside = BUILTIN_VAR_HEADING in line
+            continue
+        if not (inside and line.strip().startswith("|")):
+            continue
+        cells = [c.strip() for c in _TABLE_CELL.split(line.strip())[1:-1]]
+        if len(cells) < 3:
+            continue
+        names = [n for n in _CODE_SPAN.findall(cells[0]) if _IDENT.match(n)]
+        exprs = _CODE_SPAN.findall(cells[1])
+        if names and exprs and exprs[0].startswith("${{"):
+            rows.append((exprs[0], names, cells[2]))
+    return rows
+
+
+def _jenkins_var_pattern(name: str) -> re.Pattern[str]:
+    """Jenkinsfile에서 변수를 쓰는 꼴: `${env.X}`, `${X}`, `$X`, `env.X`, `X`."""
+    n = re.escape(name)
+    return re.compile(
+        rf"\$\{{\s*(?:env\.)?{n}\s*\}}|\$(?:env\.)?{n}(?![\w.])|(?<![\w.$])(?:env\.)?{n}(?![\w])"
+    )
+
+
+def _substituted_supported(
+    value: Any, origin_lines: list[str], var_rows: list[tuple[str, list[str], str]]
+) -> bool:
+    """17절 표대로 Jenkins 변수를 Actions 식으로 바꾼 값인지 (SERVICE.md 6.1절).
+
+    값의 Actions 식과 원본 줄의 Jenkins 변수를 같은 표시로 바꾼 뒤, 값의 줄 하나가 원본 줄에
+    그대로 있으면 근거로 인정한다.
+    """
+    if not isinstance(value, str) or "${{" not in value or not origin_lines:
+        return False
+    text = value
+    rows = sorted(var_rows, key=lambda r: -len(r[0]))
+    for i, (expr, _, _) in enumerate(rows):
+        text = re.sub(r"\s*".join(map(re.escape, expr.split())), f"\x00V{i}\x00", text)
+    if "\x00" not in text:
+        return False
+    lines = []
+    for line in origin_lines:
+        for i, (_, names, _) in enumerate(rows):
+            for name in sorted(names, key=len, reverse=True):
+                line = _jenkins_var_pattern(name).sub(f"\x00V{i}\x00", line)
+        lines.append(_norm(line))
+    pieces = [_norm(x) for x in text.splitlines() if _norm(x)]
+    return any(p in line for p in pieces for line in lines)
+
+
+def _shell_words_for(
+    origin_lines: list[str], var_rows: list[tuple[str, list[str], str]]
+) -> set[str]:
+    """원본 줄에 나온 Jenkins 변수에 대응하는 17절 셸 변수 단어 (`run` 근거용)."""
+    words: set[str] = set()
+    for _, names, shell in var_rows:
+        if any(_jenkins_var_pattern(n).search(line) for n in names for line in origin_lines):
+            words.update(_WORD.findall(" ".join(_CODE_SPAN.findall(shell))))
+    return words
+
+
+def _timeout_supported(path: str, value: Any, origin_lines: list[str]) -> bool:
+    """`timeout(time: N, unit: 'HOURS'|'MINUTES'|'SECONDS')`을 분으로 바꾼 값인지 (가이드 9절)."""
+    if not path.endswith("timeout-minutes") or isinstance(value, bool):
+        return False
+    try:
+        minutes = int(_text(value))
+    except ValueError:
+        return False
+    for line in origin_lines:
+        for n, unit in _TIMEOUT.findall(line):
+            n = int(n)
+            converted = {"HOURS": n * 60, "MINUTES": n, "SECONDS": -(-n // 60)}[unit]
+            if converted == minutes:
+                return True
+    return False
+
+
+def _runs_on_errors(doc: Mapping, labels: set[tuple[str, ...]]) -> list[str]:
+    """job마다 `runs-on`이 가이드 Runner 목록의 라벨 배열과 같은지 본다.
+
+    `${{ }}` 식으로 정한 값은 코드로 확인할 수 없으므로 건너뛴다.
+    """
+    jobs = doc.get("jobs")
+    if not isinstance(jobs, Mapping):
+        return []
+    errors = []
+    for name, job in jobs.items():
+        if not isinstance(job, Mapping) or "runs-on" not in job:
+            continue
+        value = job["runs-on"]
+        items = value if isinstance(value, list) else [value]
+        texts = tuple(_text(v) for v in items)
+        if any("${{" in v for v in texts) or texts in labels:
+            continue
+        errors.append(
+            f"jobs.{name}.runs-on: 라벨 {list(texts)}은 가이드 2절 사내 Runner 목록에 없습니다. "
+            "GitHub 호스팅 runner(`ubuntu-latest` 등)는 쓸 수 없고, "
+            "표의 라벨 배열을 그대로 써야 합니다."
+        )
+    return errors
 
 
 def derived_secrets(jenkinsfile: str) -> set[str]:
@@ -418,7 +585,9 @@ def _collect(
 ) -> tuple[list[str], list[_Cited]]:
     errors: list[str] = []
     cited: list[_Cited] = []
-    for c in result.citations:
+    guide_lines = [line for f, ls in sources.items() if f not in origin_files for line in ls]
+    var_rows = builtin_vars(guide_lines)
+    for c in reanchor_citations(result.citations, doc):
         error, ok = _check_one(c.yaml_path, c.value, c.source, doc, sources)
         if error:
             errors.append(error)
@@ -430,15 +599,17 @@ def _collect(
         by_path.setdefault(c.yaml_path, []).append(c)
     for path, group in by_path.items():
         value = resolve_path(doc, path)[1]
-        if is_job_needs(doc, path, value):
+        if path == "name" or is_job_needs(doc, path, value):
             continue
         pieces = _pieces(value)
         lines = [_norm(sources[c.file][c.line - 1]) for c in group]
         if not pieces or any(p in line for p in pieces for line in lines):
             continue
         srcs = ", ".join(c.source for c in group)
+        origin_lines = [sources[c.file][c.line - 1] for c in group if c.file in origin_files]
         if _is_run_path(path):
             cited_words = {w for c in group for w in _WORD.findall(sources[c.file][c.line - 1])}
+            cited_words |= _shell_words_for(origin_lines, var_rows)
             missing = [w for w in dict.fromkeys(_run_tokens(value)) if w not in cited_words]
             if not missing:
                 continue
@@ -450,6 +621,10 @@ def _collect(
             )
             continue
         if _template_supported(value, group, sources, origin_files):
+            continue
+        if _timeout_supported(path, value, origin_lines) or _substituted_supported(
+            value, origin_lines, var_rows
+        ):
             continue
         errors.append(
             f"{path}: {srcs} - 인용한 줄에 값의 근거가 없습니다. 값이 나오는 줄을 인용하세요. "
@@ -602,6 +777,7 @@ def check_edited_workflow(
 
     `result.workflow_yaml`은 고친 yml, `result.citations`는 그 전의 인용이다.
     - `uses`는 allowlist와 글자 그대로 같아야 하고, `secrets.*` 이름은 규칙을 따라야 한다.
+    - job의 `runs-on`은 가이드 2절 Runner 목록의 라벨 배열과 같아야 한다.
     - 출처 근거 검사는 하지 않는다. 경로와 값이 그대로인 인용만 남기고, 인용이 없는 값의
       경로는 "사람이 수정한 값"으로 돌려준다. actionlint는 호출하는 쪽이 따로 돌린다.
     돌려주는 값: (오류, 남은 인용, 사람이 수정한 경로)
@@ -614,7 +790,8 @@ def check_edited_workflow(
         return ["yml 최상위가 매핑이 아닙니다."], [], []
     lib = dict(shared_lib or {})
     sources = load_sources(jenkinsfile, guide_dir, root, lib)
-    _, allowed_uses, allowed_secrets = _rule_inputs(jenkinsfile, lib, sources, allowlist_path)
+    origin, allowed_uses, allowed_secrets = _rule_inputs(jenkinsfile, lib, sources, allowlist_path)
+    guide_lines = [line for f, ls in sources.items() if f not in origin for line in ls]
 
     kept = []
     for c in result.citations:
@@ -623,7 +800,7 @@ def check_edited_workflow(
             kept.append(c)
     covered = {c.yaml_path for c in kept}
 
-    errors: list[str] = []
+    errors: list[str] = _runs_on_errors(doc, runner_labels(guide_lines))
     edited: list[str] = []
     for leaf in _walk(doc):
         if leaf.field == "uses" and leaf.value not in allowed_uses:

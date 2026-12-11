@@ -18,7 +18,7 @@ Jenkinsfile을 GitHub Actions 워크플로로 변환하고, 사람의 승인을 
 - [ ] `.env.example`을 `.env`로 복사해 값 채우기
 - [ ] PR 테스트용 본인 소유 저장소 1개 준비
 - [x] 사내 전환 가이드 md 작성 (`data/guide/jenkins-to-actions.md`, 데모용 가상 데이터)
-- [x] `eval/eval_set.json` 작성 (34건)
+- [x] `eval/eval_set.json` 작성 (34건 → 27건으로 축소)
 - [x] `eval/rag_samples.json` 작성 (21문항)
 - [ ] 공개 저장소를 fork한 conversion 케이스 추가 (`run_check` 포함)
 
