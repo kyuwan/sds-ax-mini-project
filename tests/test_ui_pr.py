@@ -96,9 +96,9 @@ def text(at: AppTest) -> str:
     return "\n".join(parts)
 
 
-def test_tabs_have_no_separate_pr_tab(pr_ui):
+def test_tabs_have_pending_tab_but_no_separate_pr_tab(pr_ui):
     at = AppTest.from_file(APP, default_timeout=30).run()
-    assert [t.label for t in at.tabs] == ["변환", "질문하기", "변환 기록"]
+    assert [t.label for t in at.tabs] == ["변환", "질문하기", "승인 대기", "변환 기록"]
 
 
 def test_pr_section_appears_after_passing_conversion(pr_ui):
@@ -187,3 +187,104 @@ def test_invalid_repo_is_refused(pr_ui):
     at = start_review(repo="not-a-repo")
     assert "owner/repo" in text(at)
     assert pr_ui["github"].names == []
+
+
+# --- 승인 대기 탭 (T40) ---------------------------------------------------------
+# 변환 탭에서 승인 화면까지 간 뒤, 새 AppTest(새 세션 = 브라우저 새로 고침)로 이어 간다.
+
+
+def leave_waiting() -> None:
+    """변환 탭에서 PR을 시작해 승인 화면에서 멈춘 채 둔다."""
+    at = start_review()
+    assert "승인 화면" in [h.value for h in at.subheader]
+
+
+def open_pending(reviewer: str = "lee") -> AppTest:
+    at = AppTest.from_file(APP, default_timeout=30).run()  # 새로 고침: 세션 상태가 비어 있다
+    assert "pr" not in at.session_state
+    at = at.selectbox(key="pending_select").select(REQUEST_ID).run()
+    at.text_input(key="pending_reviewer").input(reviewer)
+    return at.run()
+
+
+def test_pending_tab_empty(pr_ui):
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    assert not at.exception
+    box = at.selectbox(key="pending_select")
+    assert box.options == [] and box.disabled
+
+
+def test_pending_request_survives_refresh_and_is_approved(pr_ui):
+    leave_waiting()
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    box = at.selectbox(key="pending_select")
+    assert box.value is None  # 고르기 전에는 승인 화면을 열지 않는다
+    assert (
+        len(box.options) == 1 and REQUEST_ID[:8] in box.options[0] and "octo/app" in box.options[0]
+    )
+
+    at = open_pending()
+    assert not at.exception
+    assert BRANCH in text(at) and PATH in text(at)
+    assert not set(WRITES) & set(pr_ui["github"].names)  # 고르기만 해서는 쓰지 않는다
+
+    at = button(at, "pending_pr_approve_").click().run()
+    assert not at.exception
+    assert PR_URL in text(at)
+    assert pr_ui["github"].names[-3:] == WRITES
+    record = list_records()[0]
+    assert record["pr"]["status"] == "created" and record["pr"]["reviewer"] == "lee"
+    assert record["source_name"] == f"resume {REQUEST_ID[:8]}"
+    # 처리한 요청은 목록에서 빠진다
+    assert at.selectbox(key="pending_select").options == []
+
+
+def test_pending_reject_writes_nothing(pr_ui):
+    leave_waiting()
+    at = open_pending()
+    at = checkbox(at, "pending_pr_reject_confirm_").check().run()
+    at = button(at, "pending_pr_reject_").click().run()
+    assert not at.exception
+    assert "거부" in text(at) or "PR을 만들지" in text(at)
+    assert not set(WRITES) & set(pr_ui["github"].names)
+    assert at.selectbox(key="pending_select").options == []
+
+
+def test_pending_edit_returns_to_review(pr_ui):
+    leave_waiting()
+    at = open_pending()
+    pr_ui["lint"]["errors"] = ["1:1: 일부러 낸 오류"]
+    yml_box = next(t for t in at.text_area if t.key and t.key.startswith("pending_pr_edit_yaml_"))
+    yml_box.input(YML + "      - run: make test\n")
+    at = button(at, "FormSubmitter:pending_pr_edit_form_").click().run()
+    assert not at.exception
+    assert "수정 검증에 실패" in text(at)
+    assert button(at, "pending_pr_approve_").disabled
+    assert not set(WRITES) & set(pr_ui["github"].names)
+
+
+def test_decision_on_request_handled_elsewhere_is_refused(pr_ui):
+    convert_session = start_review()  # 변환 탭에 승인 화면을 띄워 둔 세션
+    at = open_pending()  # 다른 세션(새로 고침한 창)에서 먼저 승인
+    at = button(at, "pending_pr_approve_").click().run()
+    assert PR_URL in text(at)
+    writes = pr_ui["github"].names.count("create_pull_request")
+
+    convert_session = button(convert_session, "pr_approve_").click().run()
+    assert not convert_session.exception
+    assert "이미 처리된 요청" in text(convert_session)
+    assert pr_ui["github"].names.count("create_pull_request") == writes  # 두 번 만들지 않음
+
+
+def test_pending_tab_needs_github_settings(pr_ui, monkeypatch):
+    from j2a.config import ConfigError
+
+    def require(*groups):
+        if "github" in groups:
+            raise ConfigError("GITHUB_PERSONAL_ACCESS_TOKEN이 없습니다.")
+
+    monkeypatch.setattr(PRSettings, "require", lambda self, *g: require(*g))
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    assert not at.exception
+    assert "GITHUB_PERSONAL_ACCESS_TOKEN" in text(at)
+    assert not [s for s in at.selectbox if s.key == "pending_select"]
